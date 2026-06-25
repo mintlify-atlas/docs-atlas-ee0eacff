@@ -1,7 +1,7 @@
 ---
 title: "Reception API: Registering Patients into the Queue"
 sidebarTitle: "Reception"
-description: "Register patients into the RLApp V2 queue at the reception desk, initiating their trajectory through the waiting room."
+description: "Register patients into the RLApp V2 queue at the reception desk, starting their formal trajectory through the waiting room and consultation flow."
 ---
 
 The Reception API handles the first step of the patient journey in RLApp V2: registering a patient into an active queue. Once registered, the patient appears in the waiting room and can be checked in to open a formal `PatientTrajectory`. This endpoint is available to staff authenticated with the `Receptionist` or `Supervisor` role.
@@ -34,20 +34,20 @@ Records a patient's arrival and adds them to the specified queue. This is the en
   The unique identifier for the patient (e.g., `"PAT-0045"`). Used to track the patient across all stages of their visit.
 </ParamField>
 
-<ParamField body="patientName" type="string" required>
-  The patient's display name (e.g., `"Ana Perez"`). Used for identification in the waiting room UI.
+<ParamField body="patientName" type="string">
+  The patient's display name (e.g., `"Ana Perez"`). Used for identification in the waiting room UI. If omitted, the system falls back to using `patientId` as the display name.
 </ParamField>
 
-<ParamField body="appointmentReference" type="string">
-  An optional reference to a pre-booked appointment (e.g., `"APT-20260319-0045"`). Accepted by the schema but not currently used by the handler.
+<ParamField body="appointmentReference" type="string" required>
+  A reference to a pre-booked appointment (e.g., `"APT-20260319-0045"`). Required by the schema but not currently used by the handler.
 </ParamField>
 
-<ParamField body="priority" type="string">
-  The patient's queue priority. Accepted values include `"Standard"` and `"Urgent"`. Accepted by the schema but not currently applied to queue ordering.
+<ParamField body="priority" type="string" required>
+  The patient's queue priority (e.g., `"Standard"` or `"Urgent"`). Required by the schema but not currently applied to queue ordering.
 </ParamField>
 
 <ParamField body="notes" type="string">
-  Free-text notes about the patient's visit (e.g., `"Primera vez en el día"`). Accepted by the schema but not currently stored or surfaced anywhere in this release.
+  Free-text notes about the patient's visit (e.g., `"Primera vez en el día"`). Not currently stored or surfaced anywhere in this release.
 </ParamField>
 
 ### Example Request

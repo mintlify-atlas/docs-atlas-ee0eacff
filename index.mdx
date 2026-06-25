@@ -28,10 +28,10 @@ RLApp V2 is a medical waiting room and patient trajectory management platform de
     Every state change is stored as an immutable domain event, enabling full audit trails and trajectory replay
   </Card>
   <Card title="Real-Time Updates" icon="bolt">
-    SignalR hub with SSE bridge delivers sub-500ms patient status updates to all connected staff dashboards
+    SignalR hub with SSE bridge delivers live patient status updates to all connected staff dashboards in real time
   </Card>
   <Card title="Role-Based Access" icon="shield-halved">
-    Fine-grained RBAC with five roles: Receptionist, Cashier, Doctor, Supervisor, and Support
+    JWT-based authentication with role-scoped authorization. Each staff member's role is encoded in their token, restricting access to the relevant pages and operations.
   </Card>
   <Card title="Outbox Pattern" icon="envelope">
     Reliable message delivery via a transactional outbox with RabbitMQ and MassTransit

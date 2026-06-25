@@ -10,7 +10,7 @@ RLApp V2 is architected around three complementary principles: **Hexagonal Archi
 
 The backend is structured as eight .NET projects that form distinct concentric layers. Dependencies point inward only — the domain has no knowledge of HTTP, RabbitMQ, or EF Core.
 
-```
+```text
 RLApp.Domain          ← innermost: pure domain, zero external dependencies
 RLApp.Ports           ← port interfaces (inbound & outbound contracts)
 RLApp.Application     ← use cases, MediatR command/query handlers
@@ -23,7 +23,7 @@ RLApp.Api             ← outermost: Program.cs entry point, SignalR hubs
 
 <CardGroup cols={2}>
   <Card title="RLApp.Domain" icon="circle-dot">
-    Pure domain layer containing the four aggregates — `WaitingQueue`, `PatientTrajectory`, `ConsultingRoom`, and `StaffUser` — along with domain events and value objects. References no NuGet packages outside the BCL.
+    Pure domain layer containing the core aggregates — including `WaitingQueue`, `PatientTrajectory`, and `StaffUser` — along with domain events and value objects. References no NuGet packages outside the BCL.
   </Card>
   <Card title="RLApp.Ports" icon="plug">
     Declares the inbound and outbound port interfaces. Inbound ports are use-case contracts called by the HTTP adapter. Outbound ports are repository and messaging contracts implemented by the infrastructure adapters.
@@ -62,20 +62,11 @@ Events are grouped by the aggregate that raises them:
 
 **Queue events (EV-001 – EV-007)**
 
-| Event | Trigger |
-|---|---|
-| `PatientRegistered` | Patient added to the waiting queue at reception |
-| `PatientCheckedIn` | Patient's presence confirmed |
-| `PatientCalled` | Patient called from the waiting room |
-| *(EV-004 – EV-007)* | Further queue lifecycle transitions |
+Seven events cover the full lifecycle of a patient within the waiting queue — from initial registration through each hand-off stage. See the Event Catalog for the full list.
 
 **Consultation events (EV-008 – EV-014)**
 
-| Event | Trigger |
-|---|---|
-| `PatientClaimedForAttention` | Doctor claims the patient in their room |
-| `PatientAttentionCompleted` | Consultation finished |
-| *(EV-010 – EV-014)* | Further consultation lifecycle transitions |
+Seven events track the lifecycle of a medical consultation — from the moment a doctor claims a patient to the close of the encounter. See the Event Catalog for the full list.
 
 **PatientTrajectory events**
 
@@ -89,7 +80,7 @@ Events are grouped by the aggregate that raises them:
 
 ### Event Flow
 
-```
+```text
 HTTP Request
     │
     ▼
@@ -145,7 +136,7 @@ RLApp V2 employs several complementary patterns that work together across the ar
 
 All async communication flows through RabbitMQ 3.13 with MassTransit as the abstraction layer. MassTransit manages exchange and queue topology, serialization, retry policies, and consumer registration.
 
-```
+```text
 OutboxProcessor (500 ms poll, batch 50)
     │
     ▼
@@ -176,7 +167,7 @@ Real-time updates reach clients through a two-stage pipeline:
 
 Browser clients that subscribe to live updates connect via **Server-Sent Events** rather than a raw WebSocket. A thin SSE bridge endpoint on the Next.js frontend (or the backend, depending on deployment topology) forwards messages received from the SignalR hub as SSE frames. This ensures compatibility with environments where WebSocket upgrades are blocked (e.g., certain reverse proxies or load balancers).
 
-```
+```text
 SignalR Hub (/hubs/notifications)
     │
     └──▶ SSE bridge endpoint

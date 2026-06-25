@@ -1,7 +1,7 @@
 ---
-title: "Staff Users API: Managing Roles and Accounts"
+title: "RLApp V2 Staff Users API: Role Assignment Guide"
 sidebarTitle: "Staff Users"
-description: "Manage staff account roles in RLApp V2. Change a staff member's role at runtime with supervisor-level authorization."
+description: "Manage staff account roles in RLApp V2. Covers the change-role endpoint, required supervisor authorization, accepted role values, and response shape."
 ---
 
 The Staff Users API provides operations for managing staff accounts within the RLApp V2 platform. Currently the API exposes role management, allowing a Supervisor to promote or demote staff members at runtime without requiring a system restart or configuration change. All endpoints in this group require a valid JWT Bearer token with the `Supervisor` role.
@@ -27,7 +27,7 @@ Reassigns a staff member to a new role. This is a privileged operation restricte
 </ParamField>
 
 <ParamField body="newRole" type="string" required>
-  The role to assign to the staff member. Accepted values are `"Supervisor"`, `"Receptionist"`, and `"Doctor"`.
+  The role to assign to the staff member. Accepted values are `"Receptionist"`, `"Cashier"`, `"Doctor"`, `"Supervisor"`, and `"Support"`.
 </ParamField>
 
 <ParamField body="reason" type="string" required>

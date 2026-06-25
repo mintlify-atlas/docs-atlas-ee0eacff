@@ -1,7 +1,7 @@
 ---
-title: Patient Trajectory
+title: "Patient Trajectory: Event-Sourced Clinical Journeys"
 sidebarTitle: Patient Trajectory
-description: Understand how RLApp V2 tracks a patient's complete clinical journey using Event Sourcing, state machines, and immutable audit trails.
+description: Learn how PatientTrajectory uses Event Sourcing and a three-stage state machine to build an immutable audit trail of every patient visit in RLApp V2.
 ---
 
 A **Patient Trajectory** (`PatientTrajectory`) is the core aggregate root in RLApp V2. It represents the complete, ordered journey of a patient through the clinic — from the moment they check in at reception through to the end of their consultation or cancellation. Every state change is captured as an immutable domain event, making the trajectory a full, auditable record of care.
@@ -10,21 +10,20 @@ A **Patient Trajectory** (`PatientTrajectory`) is the core aggregate root in RLA
 
 A trajectory progresses through a fixed sequence of stages. Transitions are always forward — no stage can be revisited, and no state can be set directly without a corresponding domain event.
 
-| Stage | Meaning |
+| Stage / State | Meaning |
 |---|---|
 | *(start)* | Trajectory not yet opened |
 | `Recepcion` | Patient has checked in at reception |
 | `Caja` | Patient's payment has been validated at the cashier |
-| `LlamadoConsulta` | Patient has been called to the consulting room |
-| `EnConsulta` | Patient is actively in consultation with the doctor |
-| `TrayectoriaFinalizada` | Consultation completed — trajectory closed successfully |
-| `TrayectoriaCancelada` | Trajectory cancelled at any point before completion |
+| `Consulta` | Patient is in the consultation stage with the doctor |
+| `TrayectoriaFinalizada` | Consultation completed — trajectory closed successfully (terminal state) |
+| `TrayectoriaCancelada` | Trajectory cancelled at any point before completion (terminal state) |
 
 The allowed flow is:
 
-```
-(start) → Recepcion → Caja → LlamadoConsulta → EnConsulta → TrayectoriaFinalizada
-                                                           ↘ TrayectoriaCancelada (any stage)
+```text
+(start) → Recepcion → Caja → Consulta → TrayectoriaFinalizada
+                    ↘ TrayectoriaCancelada (any active stage)
 ```
 
 ## Event Sourcing
@@ -35,22 +34,19 @@ RLApp V2 uses **Event Sourcing** to manage trajectory state. Rather than storing
 
 <Steps>
   <Step title="PatientCheckedIn">
-    Patient arrives at the clinic and is registered at reception. Opens the trajectory and sets the stage to **Recepcion**.
+    Patient arrives at the clinic and is registered at reception. Opens the trajectory and records the first stage: **Recepcion**.
   </Step>
   <Step title="PatientPaymentValidated">
-    The cashier confirms payment. Advances the trajectory to **Caja**.
+    The cashier confirms payment. Records the **Caja** stage on the trajectory.
   </Step>
-  <Step title="PatientCalled">
-    The doctor or nurse calls the patient from the waiting room. Advances to **LlamadoConsulta**.
+  <Step title="PatientClaimedForAttention / PatientClaimedForConsultation">
+    The doctor claims the patient and the consultation begins. Records the **Consulta** stage on the trajectory.
   </Step>
-  <Step title="PatientClaimedForAttention">
-    The doctor claims the patient and the consultation begins. Advances to **EnConsulta**.
-  </Step>
-  <Step title="PatientAttentionCompleted">
-    The consultation ends. Closes the trajectory with the terminal state **TrayectoriaFinalizada**.
+  <Step title="PatientAttentionCompleted / ConsultationFinished">
+    The consultation ends. The trajectory transitions to the **TrayectoriaFinalizada** terminal state and is closed.
   </Step>
   <Step title="Cancellation">
-    Can occur at any non-terminal stage. Sets the trajectory to **TrayectoriaCancelada**.
+    Can occur at any non-terminal stage. Transitions the trajectory to **TrayectoriaCancelada** and closes it.
   </Step>
 </Steps>
 
@@ -88,13 +84,13 @@ Each trajectory is assigned a structured, human-readable identifier at creation 
 
 **Format:**
 
-```
+```text
 TRJ-{QueueId}-{YYYY}-{MM}-{DD}-{Area}-PAT-{Number}-{Timestamp}
 ```
 
 **Example:**
 
-```
+```text
 TRJ-Q-2026-03-19-MAIN-PAT-0045-20260401091000000
 ```
 

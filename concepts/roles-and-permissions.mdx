@@ -1,7 +1,7 @@
 ---
-title: Roles and Permissions
+title: "Roles and Permissions: Staff Access Control in RLApp V2"
 sidebarTitle: Roles & Permissions
-description: Explore RLApp V2's role-based access control model, which staff roles exist, what each can do, and how JWT tokens carry role claims.
+description: Learn how RLApp V2 protects every endpoint with JWT-based RBAC, covering the five staff roles, seven authorization policies, and their allowed operations.
 ---
 
 RLApp V2 uses **role-based access control (RBAC)** to protect every API endpoint and hub connection. Each staff member is assigned exactly one role, encoded as a claim inside their JWT token. The server validates the role claim on every request and rejects any operation the caller's role is not authorised to perform. There are five roles in the system: **Receptionist**, **Cashier**, **Doctor**, **Supervisor**, and **Support**.
@@ -113,7 +113,7 @@ RLApp V2 uses **JSON Web Tokens (JWT)** for authentication. After logging in, ev
   <Step title="Connect to the notifications hub">
     The WebSocket notifications hub (`/hubs/notifications`) requires the same token. Pass it as a query parameter when establishing the connection, as browser WebSocket APIs do not support custom headers.
 
-    ```
+    ```text
     wss://rlapp.example.com/hubs/notifications?access_token=eyJhbGci...
     ```
 

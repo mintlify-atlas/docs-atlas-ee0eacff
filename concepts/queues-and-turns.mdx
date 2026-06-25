@@ -1,7 +1,7 @@
 ---
-title: Queues and Turns
+title: "Queues and Turns: Patient Turn Lifecycle in RLApp V2"
 sidebarTitle: Queues & Turns
-description: Learn how RLApp V2 organises patients into waiting queues, assigns turn numbers, and drives the turn lifecycle from registration to completion.
+description: Understand how WaitingQueue aggregates manage ordered patient turns, assign turn numbers, and drive queue and consultation workflows with domain events.
 ---
 
 A **WaitingQueue** is the aggregate that manages the ordered list of patients waiting to be seen during a clinical session. Each queue corresponds to one session on a given date and location, and every patient who enters the system is assigned a **turn** within that queue. Together, queues and turns form the operational backbone that drives the waiting room display, cashier workflows, and doctor call sequences.
@@ -18,13 +18,13 @@ Queue identifiers encode the date and the clinic area, making them human-readabl
 
 **Format:**
 
-```
+```text
 Q-{YYYY}-{MM}-{DD}-{Area}
 ```
 
 **Example:**
 
-```
+```text
 Q-2026-03-19-MAIN
 ```
 
@@ -38,7 +38,7 @@ Q-2026-03-19-MAIN
 
 The public-facing waiting room display always connects to the default queue defined by the environment variable:
 
-```
+```env
 PUBLIC_WAITING_ROOM_DEFAULT_QUEUE_ID=CONSULTA-EXTERNA-PRINCIPAL
 ```
 
@@ -68,17 +68,9 @@ Every patient that enters the system is assigned a turn. A turn progresses throu
   </Step>
 </Steps>
 
-## Priority Levels
-
-Turns support **priority levels** to allow clinical staff to fast-track patients who require urgent attention. The default level is **Standard**. Higher priority turns are surfaced at the top of the call queue, ensuring that staff always see the most urgent patients first regardless of registration order.
-
-<Tip>
-  Only **Supervisor** role holders can modify turn priority after registration. Standard staff see the queue ordered by priority first, then by registration time within each priority tier.
-</Tip>
-
 ## Domain Events Reference
 
-RLApp V2 defines fourteen domain events that govern queue and consultation state. They are divided into two groups.
+RLApp V2 defines thirteen domain events that govern queue and consultation state. They are divided into two groups.
 
 <Tabs>
   <Tab title="Queue Events (EV-001 – EV-007)">
@@ -94,7 +86,7 @@ RLApp V2 defines fourteen domain events that govern queue and consultation state
     | EV-006 | `PatientMarkedAbsent` | Patient did not respond and has been marked absent. |
     | EV-007 | `PatientAttentionCompleted` | Patient's attention at the queue level is finished. |
   </Tab>
-  <Tab title="Consultation Events (EV-008 – EV-014)">
+  <Tab title="Consultation Events (EV-008 – EV-013)">
     These events affect the consulting room context and the patient's in-room consultation state.
 
     | Code | Event | Description |
@@ -105,7 +97,6 @@ RLApp V2 defines fourteen domain events that govern queue and consultation state
     | EV-011 | `PatientClaimedForConsultation` | Doctor inside the room claims the patient to begin the consultation. |
     | EV-012 | `ConsultationFinished` | The doctor marks the consultation as completed. |
     | EV-013 | `PatientMarkedAbsentAtConsultation` | Patient did not arrive at the room and is marked absent at this stage. |
-    | EV-014 | *(Reserved)* | Reserved for future extension of the consultation flow. |
   </Tab>
 </Tabs>
 

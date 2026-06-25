@@ -1,5 +1,5 @@
 ---
-title: "Patient Trajectories API: Querying and Rebuilding Journey Records"
+title: "Patient Trajectories API Reference for RLApp V2"
 sidebarTitle: "Patient Trajectories"
 description: "Endpoints for querying, inspecting, and administratively rebuilding patient trajectory records across all visit stages in RLApp V2."
 ---
@@ -41,7 +41,7 @@ A trajectory progresses through the following stages:
 
 **`GET /api/patient-trajectories`**
 
-Returns a paginated list of trajectories matching the supplied filters. At minimum a `patientId` must be provided. Results include only summary-level data — use the single-trajectory endpoint to retrieve stage-level detail.
+Returns a list of trajectories matching the supplied filters. At minimum a `patientId` must be provided. Results include only summary-level data — use the single-trajectory endpoint to retrieve stage-level detail.
 
 Requires the `SupportOrSupervisor` permission.
 
@@ -227,14 +227,14 @@ Requires the `SupportOnly` permission. Both `X-Correlation-Id` and `X-Idempotenc
 
 **Request Body**
 
-<ParamField body="queueId" type="string" required>
-  The queue whose trajectory events should be reprocessed (e.g. `Q-2026-03-19-MAIN`).
+<ParamField body="queueId" type="string">
+  Optionally scope the rebuild to a specific queue (e.g. `Q-2026-03-19-MAIN`). When omitted, all queues are included.
 </ParamField>
 <ParamField body="patientId" type="string">
-  Optionally narrow the rebuild scope to a single patient within the queue (e.g. `PAT-0045`). When omitted, all patients in the specified queue are included.
+  Optionally narrow the rebuild scope to a single patient (e.g. `PAT-0045`). When omitted, all patients in the specified scope are included.
 </ParamField>
-<ParamField body="dryRun" type="boolean">
-  When `true`, validates the rebuild scope and reports event/trajectory counts without writing any changes. Defaults to `false`.
+<ParamField body="dryRun" type="boolean" required>
+  When `true`, validates the rebuild scope and reports event/trajectory counts without writing any changes. Pass `false` to execute a live rebuild.
 </ParamField>
 
 **Response — 200 OK**

@@ -21,7 +21,7 @@ The cashier workflow handles the financial clearance stage of a patient's visit.
       -H "Content-Type: application/json" \
       -d '{
         "queueId": "Q-2026-03-19-MAIN",
-        "cashierStationId": "CASHIER-01"
+        "cashierStationId": "CASH-01"
       }'
     ```
 
@@ -36,7 +36,7 @@ The cashier workflow handles the financial clearance stage of a patient's visit.
     ```
 
     <Note>
-      The `cashierStationId` field is required by the request DTO but is **not used by the command handler** in the current implementation. Include it for forward-compatibility but do not rely on it to route the call to a specific station.
+      The `cashierStationId` field is required by the request DTO but is **not used by the command handler** in the current implementation. Include it for forward-compatibility but do not rely on it to route the call to a specific station. The response does not include `turnId` or `turnNumber`.
     </Note>
   </Step>
 
@@ -78,10 +78,10 @@ The cashier workflow handles the financial clearance stage of a patient's visit.
 
     | Field | Type | Description |
     |---|---|---|
-    | `turnId` | string | Turn identifier |
+    | `turnId` | string | Turn identifier (required by DTO) |
     | `queueId` | string | The active queue |
     | `patientId` | string | Patient being processed |
-    | `paymentReference` | string | External payment reference number |
+    | `paymentReference` | string | External payment reference number (required by DTO) |
     | `validatedAmount` | number | Amount confirmed as paid |
 
     **Successful response (`200 OK`):**
@@ -112,10 +112,23 @@ The cashier workflow handles the financial clearance stage of a patient's visit.
       -H "Authorization: Bearer eyJhbGciOi..." \
       -H "Content-Type: application/json" \
       -d '{
+        "turnId": "TURN-00045",
         "queueId": "Q-2026-03-19-MAIN",
-        "patientId": "PAT-0045"
+        "patientId": "PAT-0045",
+        "reason": "Card terminal temporarily unavailable",
+        "attemptNumber": 1
       }'
     ```
+
+    **Request body fields:**
+
+    | Field | Type | Description |
+    |---|---|---|
+    | `turnId` | string | Turn identifier (required by DTO, not used by handler) |
+    | `queueId` | string | The active queue |
+    | `patientId` | string | Patient being processed |
+    | `reason` | string | Reason for deferral (required by DTO, not used by handler) |
+    | `attemptNumber` | integer | Payment attempt count (required by DTO, not used by handler) |
 
     **Successful response (`200 OK`):**
 
@@ -141,10 +154,21 @@ The cashier workflow handles the financial clearance stage of a patient's visit.
       -H "Authorization: Bearer eyJhbGciOi..." \
       -H "Content-Type: application/json" \
       -d '{
+        "turnId": "TURN-00045",
         "queueId": "Q-2026-03-19-MAIN",
-        "patientId": "PAT-0045"
+        "patientId": "PAT-0045",
+        "reason": "No respondió al llamado"
       }'
     ```
+
+    **Request body fields:**
+
+    | Field | Type | Description |
+    |---|---|---|
+    | `turnId` | string | Turn identifier (required by DTO, not used by handler) |
+    | `queueId` | string | The active queue |
+    | `patientId` | string | Patient to mark as absent |
+    | `reason` | string | Reason for absence (required by DTO, not used by handler) |
 
     **Successful response (`200 OK`):**
 
@@ -171,7 +195,6 @@ The cashier workflow handles the financial clearance stage of a patient's visit.
 | `400 Bad Request` | Missing or invalid fields in the request body |
 | `401 Unauthorized` | Missing or expired Bearer token |
 | `403 Forbidden` | Authenticated user does not have the Cashier or Supervisor role |
-| `404 Not Found` | Patient or queue not found |
 | `409 Conflict` | Concurrency conflict on the patient trajectory |
 | `422 Unprocessable Entity` | Invalid domain state transition — e.g. trying to validate payment for a patient not yet at the cashier stage |
 | `503 Service Unavailable` | The service is temporarily unavailable |

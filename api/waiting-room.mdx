@@ -1,7 +1,7 @@
 ---
 title: "Waiting Room API: Queue Management and Patient Calls"
 sidebarTitle: "Waiting Room"
-description: "Manage the RLApp V2 waiting room: check patients in, call them to consultation, and claim the next patient in the queue."
+description: "Manage the RLApp V2 waiting room: check patients in to open a PatientTrajectory, call them to consultation, and claim the next patient in line."
 ---
 
 The Waiting Room API governs the active stages of a patient's journey after they have been registered at reception. It provides three operations: checking a patient in (which opens a `PatientTrajectory`), calling a specific patient to a consultation room, and claiming the next patient in line. Reception staff and doctors use different subsets of these endpoints depending on their role.
@@ -31,16 +31,20 @@ Formally admits a registered patient into the waiting room and opens a `PatientT
   The unique identifier of the patient being checked in (e.g., `"PAT-0045"`). Must match the `patientId` used during registration.
 </ParamField>
 
-<ParamField body="patientName" type="string" required>
-  The patient's display name (e.g., `"Ana Perez"`).
+<ParamField body="patientName" type="string">
+  The patient's display name (e.g., `"Ana Perez"`). If omitted, the system falls back to using `patientId` as the display name.
 </ParamField>
 
 <ParamField body="consultationType" type="string" required>
   The type of consultation the patient is attending (e.g., `"GeneralMedicine"`).
 </ParamField>
 
-<ParamField body="priority" type="string">
-  The priority level for this patient's turn (e.g., `"Standard"`, `"Urgent"`).
+<ParamField body="priority" type="string" required>
+  The priority level for this patient's turn (e.g., `"Standard"` or `"Urgent"`).
+</ParamField>
+
+<ParamField body="notes" type="string">
+  Optional free-text notes about this visit (e.g., `"Urgencia leve"`).
 </ParamField>
 
 ### Example Request
@@ -111,35 +115,43 @@ Signals that a specific patient should proceed to a consultation room. This endp
 **Operation ID:** `callPatientToConsultation`  
 **Auth:** DoctorOperations — requires `Doctor` or `Supervisor` role
 
-<Warning>
-  Unlike all other mutation endpoints in this API, `queueId` is supplied as a **query string parameter**, not in the request body. Ensure you append `?queueId=<value>` to the URL. The request body carries `patientId` and related fields. Additionally, any `turnId` value included in the request body is accepted by the schema but not used by the handler.
-</Warning>
-
-### Query Parameters
-
-<ParamField query="queueId" type="string" required>
-  The identifier of the queue in which the patient is waiting (e.g., `"Q-2026-03-19-MAIN"`).
-</ParamField>
+<Note>
+  The `turnId` field is accepted by the request schema but is not read or processed by the handler. Any value supplied for `turnId` is silently ignored.
+</Note>
 
 ### Request Body
 
-<ParamField body="patientId" type="string" required>
-  The unique identifier of the patient to be called (e.g., `"PAT-0045"`).
+<ParamField body="queueId" type="string" required>
+  The identifier of the queue in which the patient is waiting (e.g., `"Q-2026-03-19-MAIN"`).
+</ParamField>
+
+<ParamField body="patientId" type="string">
+  The unique identifier of the patient to be called (e.g., `"PAT-0045"`). Either `patientId` or a `turnId` that encodes the patient reference must be provided.
 </ParamField>
 
 <ParamField body="turnId" type="string">
-  An optional turn identifier. Accepted by the schema but not read or processed by the current handler implementation.
+  An optional turn identifier. Accepted by the schema but not read by the handler. Can be used as a fallback source for `patientId` if the value encodes the patient reference.
+</ParamField>
+
+<ParamField body="consultingRoomId" type="string">
+  The identifier of the consulting room the patient is being called to (e.g., `"ROOM-01"`). Takes precedence over `roomId` if both are supplied.
+</ParamField>
+
+<ParamField body="roomId" type="string">
+  Legacy alias for `consultingRoomId`. Use `consultingRoomId` for new integrations.
 </ParamField>
 
 ### Example Request
 
 ```bash
-curl -X POST "https://localhost:7059/api/waiting-room/call-patient?queueId=Q-2026-03-19-MAIN" \
+curl -X POST "https://localhost:7059/api/waiting-room/call-patient" \
   -H "Authorization: Bearer eyJhbGciOi..." \
   -H "Content-Type: application/json" \
   -H "X-Correlation-Id: 2b3c4d5e-6f7a-8b9c-0d1e-2f3a4b5c6d7e" \
   -d '{
-    "patientId": "PAT-0045"
+    "queueId": "Q-2026-03-19-MAIN",
+    "patientId": "PAT-0045",
+    "consultingRoomId": "ROOM-01"
   }'
 ```
 
@@ -147,7 +159,9 @@ curl -X POST "https://localhost:7059/api/waiting-room/call-patient?queueId=Q-202
 
 ```json
 {
-  "patientId": "PAT-0045"
+  "queueId": "Q-2026-03-19-MAIN",
+  "patientId": "PAT-0045",
+  "consultingRoomId": "ROOM-01"
 }
 ```
 
@@ -189,16 +203,41 @@ Allows a doctor to claim the next available patient from the queue, assigning th
 **Operation ID:** `claimNextPatient`  
 **Auth:** DoctorOperations — requires `Doctor` or `Supervisor` role
 
+### Request Body
+
+<ParamField body="queueId" type="string" required>
+  The identifier of the queue to claim the next patient from (e.g., `"Q-2026-03-19-MAIN"`).
+</ParamField>
+
+<ParamField body="consultingRoomId" type="string">
+  The identifier of the consulting room the patient is being assigned to (e.g., `"ROOM-01"`). Takes precedence over `roomId` if both are supplied.
+</ParamField>
+
+<ParamField body="roomId" type="string">
+  Legacy alias for `consultingRoomId`. Use `consultingRoomId` for new integrations.
+</ParamField>
+
 ### Example Request
 
 ```bash
 curl -X POST https://localhost:7059/api/waiting-room/claim-next \
   -H "Authorization: Bearer eyJhbGciOi..." \
   -H "Content-Type: application/json" \
-  -H "X-Correlation-Id: 3c4d5e6f-7a8b-9c0d-1e2f-3a4b5c6d7e8f"
+  -H "X-Correlation-Id: 3c4d5e6f-7a8b-9c0d-1e2f-3a4b5c6d7e8f" \
+  -d '{
+    "queueId": "Q-2026-03-19-MAIN",
+    "consultingRoomId": "ROOM-01"
+  }'
 ```
 
-This endpoint takes no request body.
+### Request Payload
+
+```json
+{
+  "queueId": "Q-2026-03-19-MAIN",
+  "consultingRoomId": "ROOM-01"
+}
+```
 
 ### Response — 200 OK (`ClaimedPatientResult`)
 

@@ -1,5 +1,5 @@
 ---
-title: "RLApp V2: Clinical Waiting Room Management System"
+title: "Introduction to RLApp V2: Medical Waiting Room System"
 sidebarTitle: "Introduction"
 description: "RLApp V2 is a medical waiting room and patient trajectory management platform built on event sourcing, CQRS, and real-time SignalR notifications."
 ---
@@ -16,7 +16,7 @@ RLApp V2 addresses these problems by modelling each patient visit as a **Patient
 
 Every patient visit follows a defined flow through the system. Staff at each station see only the patients relevant to their role, and each hand-off is recorded as an immutable domain event.
 
-```
+```text
 (start) → Recepcion → Caja → LlamadoConsulta → EnConsulta → TrayectoriaFinalizada
                                                             ↘ TrayectoriaCancelada
 ```

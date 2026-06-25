@@ -1,7 +1,7 @@
 ---
-title: "Authenticate with the RLApp V2 Staff API"
+title: "RLApp V2 Staff API: Authentication and JWT Tokens"
 sidebarTitle: "Authentication"
-description: "Learn how to obtain and use JWT Bearer tokens to authenticate against the RLApp V2 Staff API endpoints."
+description: "Learn how to obtain JWT Bearer tokens from the RLApp V2 Staff API. Covers the login endpoint, token claims, role-based access, and common headers."
 ---
 
 The RLApp V2 Staff API uses JSON Web Tokens (JWT) for authentication. Every protected endpoint requires a valid Bearer token in the `Authorization` header. You obtain a token by posting staff credentials to the login endpoint, then include the returned `accessToken` in all subsequent requests until it expires.
@@ -170,7 +170,9 @@ The `role` claim embedded in the JWT determines which operations a staff member 
 |---|---|
 | `Supervisor` | Full access to all endpoints including role management. |
 | `Receptionist` | Access to reception and waiting-room check-in operations. |
+| `Cashier` | Access to cashier flow operations including call-next and payment validation. |
 | `Doctor` | Access to waiting-room call and claim-next operations. |
+| `Support` | Access to patient trajectory discovery and rebuild operations. |
 
 For a full breakdown of role-based access policies and permission scopes, see the [Roles & Permissions](/concepts/roles-and-permissions) concepts page.
 

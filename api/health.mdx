@@ -118,12 +118,17 @@ Each entry in the `details` array corresponds to a registered health check. The 
 | Key | Dependency | What it checks |
 |-----|------------|----------------|
 | `npgsql` | PostgreSQL | Connectivity to the primary database via the Npgsql driver. A failure here means the application cannot read or write persistent data. |
-| `rabbitmq` | RabbitMQ | Connectivity to the message broker used for domain event publishing. A failure here means state-change events are not being dispatched. |
-| `realtime-channel` | SignalR hub | Whether the last real-time notification publish to the SignalR channel succeeded. A `Degraded` status means live waiting room updates may not be reaching connected clients. |
+| `rabbitmq` | RabbitMQ | Connectivity to the message broker used for domain event publishing. A failure here means state-change events are not being dispatched. Controlled by the `HEALTHCHECKS_RABBITMQ_ENABLED` environment variable. |
+| `realtime-channel` | SignalR hub | Whether the last real-time notification publish to the SignalR channel succeeded while active client connections exist. Reports `Degraded` when the last publish fails and there are active connections, meaning live waiting room updates may not be reaching connected clients. |
+| `projection lag` | Event projection | Monitors whether the read-model projection is keeping pace with the event stream. A lag above threshold indicates stale read data. |
 | `Self` | Application process | Internal self-check confirming the application host is running and responsive. |
 
 <Note>
   A `Degraded` status on `realtime-channel` does not prevent core queue and payment operations from functioning — it only affects real-time UI updates. Monitor this check to detect SignalR connectivity issues without treating them as full service outages.
+</Note>
+
+<Note>
+  The `rabbitmq` health check is opt-in. Set the `HEALTHCHECKS_RABBITMQ_ENABLED` environment variable to enable it. When disabled, the check does not appear in the `details` array.
 </Note>
 
 ---

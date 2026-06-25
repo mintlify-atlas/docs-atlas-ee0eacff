@@ -70,10 +70,10 @@ The reception workflow is the entry point of the patient journey in RLApp V2. Re
     |---|---|---|
     | `queueId` | string | The active queue to register the patient against |
     | `patientId` | string | Unique patient identifier |
-    | `patientName` | string | Full name of the patient |
+    | `patientName` | string (optional) | Full name of the patient; if omitted the backend uses `patientId` as the display name |
     | `appointmentReference` | string | Reference to a pre-booked appointment |
     | `priority` | string | e.g. `Standard`, `Urgent` |
-    | `notes` | string | Free-text notes for staff |
+    | `notes` | string (optional) | Free-text notes for staff |
 
     **Successful response (`200 OK`):**
 
@@ -95,6 +95,8 @@ The reception workflow is the entry point of the patient journey in RLApp V2. Re
     After registration, check the patient into the waiting room. This call creates an active **PatientTrajectory**, which tracks the patient through every subsequent stage of their visit (cashier, consultation, discharge).
 
     **Endpoint:** `POST /api/waiting-room/check-in`
+
+    **Required role:** Receptionist or Supervisor
 
     ```bash
     curl -X POST https://your-clinic.local/api/waiting-room/check-in \
@@ -118,7 +120,7 @@ The reception workflow is the entry point of the patient journey in RLApp V2. Re
     | `queueId` | string | Must match the queue used in Step 2 |
     | `appointmentReference` | string | Reference to the appointment |
     | `patientId` | string | Must match the patient registered in Step 2 |
-    | `patientName` | string | Patient's full name |
+    | `patientName` | string (optional) | Patient's full name; if omitted the backend uses `patientId` as the display name |
     | `consultationType` | string | Type of consultation, e.g. `GeneralMedicine` |
     | `priority` | string | e.g. `Standard`, `Urgent` |
 
@@ -134,7 +136,7 @@ The reception workflow is the entry point of the patient journey in RLApp V2. Re
     ```
 
     <Note>
-      A successful check-in transitions the PatientTrajectory to its initial active state. If a trajectory for this patient is already open, the API returns **409 Conflict** to prevent duplicate entries.
+      A successful check-in transitions the PatientTrajectory to its initial active state. If a trajectory for this patient is already open, the API returns **409 Conflict** to prevent duplicate entries. The fields `appointmentReference`, `consultationType`, and `priority` are accepted by the API but are not used by the handler in the current implementation.
     </Note>
   </Step>
 

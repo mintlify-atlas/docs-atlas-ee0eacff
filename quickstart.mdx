@@ -1,5 +1,5 @@
 ---
-title: "Get started with RLApp V2 in minutes"
+title: "Quickstart: Run the RLApp V2 Stack with Docker Compose"
 sidebarTitle: "Quickstart"
 description: "Deploy RLApp V2 using Docker Compose with PostgreSQL, RabbitMQ, and a Next.js frontend. Get your first login token in under 10 minutes."
 ---
@@ -107,18 +107,7 @@ RLApp V2 ships as a fully containerized application. Docker Compose orchestrates
     curl http://localhost:5094/health
     ```
 
-    Expected response:
-
-    ```json
-    {
-      "status": "Healthy",
-      "details": [
-        { "key": "npgsql", "status": "Healthy", "description": null },
-        { "key": "rabbitmq", "status": "Healthy", "description": null },
-        { "key": "Self", "status": "Healthy", "description": null }
-      ]
-    }
-    ```
+    A successful response confirms the backend, PostgreSQL, and RabbitMQ are all reachable and healthy.
 
     | URL | Description |
     |---|---|
@@ -148,20 +137,7 @@ RLApp V2 ships as a fully containerized application. Docker Compose orchestrates
       -d '{"identifier": "superadmin", "password": "<seeded-password>"}'
     ```
 
-    Successful response:
-
-    ```json
-    {
-      "staffId": "staff-superadmin",
-      "username": "superadmin",
-      "role": "Supervisor",
-      "accessToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
-      "tokenType": "Bearer",
-      "expiresInSeconds": 3600
-    }
-    ```
-
-    Use the `accessToken` in subsequent requests:
+    A successful response returns a JWT `accessToken` and the staff member's role. Use the token in subsequent requests:
 
     ```bash
     curl -H "Authorization: Bearer eyJhbGciOi..." \

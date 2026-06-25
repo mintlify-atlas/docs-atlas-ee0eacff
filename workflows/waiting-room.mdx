@@ -12,7 +12,7 @@ The waiting room screen receives live queue updates through a **SignalR / SSE br
 
 The default public queue shown on the display is controlled by the server-side environment variable:
 
-```
+```text
 PUBLIC_WAITING_ROOM_DEFAULT_QUEUE_ID=CONSULTA-EXTERNA-PRINCIPAL
 ```
 
@@ -30,6 +30,8 @@ Use this endpoint when a doctor wants to summon a particular patient — for exa
 
 **Endpoint:** `POST /api/waiting-room/call-patient`
 
+**Required role:** Doctor or Supervisor
+
 <Warning>
   This endpoint has an **inconsistent interface**: `queueId` is passed as a **query string parameter**, not in the request body as with all other mutation endpoints in the API. Ensure your HTTP client appends it to the URL.
 </Warning>
@@ -39,7 +41,8 @@ curl -X POST "https://your-clinic.local/api/waiting-room/call-patient?queueId=Q-
   -H "Authorization: Bearer eyJhbGciOi..." \
   -H "Content-Type: application/json" \
   -d '{
-    "patientId": "PAT-0045"
+    "patientId": "PAT-0045",
+    "roomId": "ROOM-01"
   }'
 ```
 
@@ -54,6 +57,7 @@ curl -X POST "https://your-clinic.local/api/waiting-room/call-patient?queueId=Q-
 | Field | Type | Description |
 |---|---|---|
 | `patientId` | string | The patient to call |
+| `roomId` | string | The consulting room to route the patient to |
 
 **Successful response (`200 OK`):**
 
@@ -76,15 +80,26 @@ Use this endpoint when a consulting room is free and the doctor wants to take wh
 
 **Endpoint:** `POST /api/waiting-room/claim-next`
 
+**Required role:** Doctor or Supervisor
+
+<Warning>
+  Like `call-patient`, this endpoint requires `queueId` as a **query string parameter**. The request body only needs `roomId`.
+</Warning>
+
 ```bash
-curl -X POST https://your-clinic.local/api/waiting-room/claim-next \
+curl -X POST "https://your-clinic.local/api/waiting-room/claim-next?queueId=Q-2026-03-19-MAIN" \
   -H "Authorization: Bearer eyJhbGciOi..." \
   -H "Content-Type: application/json" \
   -d '{
-    "queueId": "Q-2026-03-19-MAIN",
     "roomId": "ROOM-01"
   }'
 ```
+
+**Request body:**
+
+| Field | Type | Description |
+|---|---|---|
+| `roomId` | string | The consulting room claiming the next patient |
 
 **Successful response (`200 OK`) — `ClaimedPatientResult`:**
 
@@ -104,10 +119,9 @@ curl -X POST https://your-clinic.local/api/waiting-room/claim-next \
 
 | Status | Meaning |
 |---|---|
-| `400 Bad Request` | Missing or invalid fields (e.g. `queueId` query param absent) |
+| `400 Bad Request` | Missing or invalid fields (e.g. `queueId` query param absent, `consultingRoomId` not resolved) |
 | `401 Unauthorized` | Missing or expired Bearer token |
 | `403 Forbidden` | Authenticated user does not have the Doctor or Supervisor role |
-| `404 Not Found` | Patient or queue not found |
 | `409 Conflict` | Concurrency conflict — another doctor claimed the patient simultaneously |
 | `422 Unprocessable Entity` | Invalid domain state transition for the patient trajectory |
 | `503 Service Unavailable` | The service is temporarily unavailable |

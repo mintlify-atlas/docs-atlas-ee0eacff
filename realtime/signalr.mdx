@@ -1,7 +1,7 @@
 ---
-title: "Real-Time Notifications with SignalR and SSE"
+title: "RLApp V2 Real-Time Notifications via SignalR and SSE"
 sidebarTitle: "Real-Time"
-description: "How RLApp V2 delivers sub-500ms real-time updates to staff dashboards and waiting room displays using SignalR and an SSE bridge."
+description: "RLApp V2 SignalR hub delivers real-time patient and queue events to authenticated staff using @microsoft/signalr v9.0.6 and an SSE bridge."
 ---
 
 RLApp V2 pushes live patient trajectory and queue events to connected staff clients in near real-time. The backend exposes a SignalR hub that aggregates all domain events flowing through MassTransit, while a Next.js BFF proxy bridges those events to the browser via Server-Sent Events (SSE), keeping JWT tokens off the client-side SignalR connection entirely.
@@ -24,7 +24,7 @@ Events travel through several layers before reaching a browser. The pipeline is 
     The `SignalRNotificationConsumer` (a MassTransit consumer running inside `RLApp.Api`) handles the incoming message and forwards it to the `NotificationHub`.
   </Step>
   <Step title="NotificationHub pushes to clients">
-    The `NotificationHub` broadcasts the event to all connected, authenticated staff clients over the `/hubs/notifications` endpoint. The total end-to-end latency target is **under 500 ms**.
+    The `NotificationHub` broadcasts the event to all relevant group subscribers over the `/hubs/notifications` endpoint. The total end-to-end latency target is **under 500 ms**.
   </Step>
   <Step title="SSE bridge delivers to browser">
     For browser clients, the Next.js BFF receives the SignalR push and re-emits it as a Server-Sent Event. The browser `EventSource` receives the update without ever holding a raw JWT.
@@ -33,7 +33,7 @@ Events travel through several layers before reaching a browser. The pipeline is 
 
 ## Connecting to the SignalR Hub
 
-Staff-facing services that run in a trusted server environment (e.g. internal microservices, admin tooling) can connect directly to the SignalR hub using the `@microsoft/signalr` package. Pass a bearer token via `accessTokenFactory` — the hub enforces the `AuthenticatedStaff` policy, so unauthenticated connections are rejected.
+Staff-facing services that run in a trusted server environment (e.g. internal microservices, admin tooling) can connect directly to the SignalR hub using the `@microsoft/signalr` package (v9.0.6). Pass a bearer token via `accessTokenFactory` — the hub enforces the `AuthenticatedStaff` policy, so unauthenticated connections are rejected at the WebSocket handshake.
 
 ```typescript
 import * as signalR from '@microsoft/signalr';
@@ -47,8 +47,9 @@ const connection = new signalR.HubConnectionBuilder()
 
 await connection.start();
 
-connection.on('ReceiveNotification', (message) => {
-  console.log('Notification:', message);
+// Subscribe to a specific event method, e.g. PatientCheckedIn
+connection.on('PatientCheckedIn', (payload) => {
+  console.log('Patient checked in:', payload);
 });
 ```
 
@@ -57,6 +58,18 @@ connection.on('ReceiveNotification', (message) => {
 </Note>
 
 `withAutomaticReconnect()` instructs the client to attempt reconnection with exponential backoff if the underlying transport drops. All in-flight state should be reconciled from the server after reconnection, as events emitted during a disconnect are not replayed.
+
+## Hub Groups
+
+The `NotificationHub` uses three group types to scope event delivery. Clients join the groups they need by calling the corresponding hub methods; role enforcement is applied server-side.
+
+| Group | Hub method | Allowed roles |
+|---|---|---|
+| `dashboard` | `JoinDashboardGroup` / `LeaveDashboardGroup` | Support, Supervisor |
+| `queue-{queueId}` | `JoinQueueGroup(queueId)` / `LeaveQueueGroup(queueId)` | Receptionist, Doctor, Supervisor |
+| `trajectory-{trajectoryId}` | `JoinTrajectoryGroup(trajectoryId)` / `LeaveTrajectoryGroup(trajectoryId)` | Support, Supervisor |
+
+Every event published by `SignalRNotificationConsumer` is broadcast to all three matching groups simultaneously: the `dashboard` group, the `queue-{queueId}` group, and (when applicable) the `trajectory-{trajectoryId}` group.
 
 ## The SSE Bridge Pattern
 
@@ -67,7 +80,7 @@ Browser clients — including the waiting room display and staff dashboards buil
     The Next.js server process maintains a single, authenticated SignalR connection to `/hubs/notifications` on behalf of all browser sessions. The JWT never leaves the server.
   </Step>
   <Step title="Incoming SignalR messages are forwarded to an SSE endpoint">
-    When a `ReceiveNotification` message arrives, the Next.js SSE route handler writes it to all open `EventSource` response streams.
+    When an event method message arrives, the Next.js SSE route handler writes it to all open `EventSource` response streams.
   </Step>
   <Step title="Browser receives events via EventSource">
     The browser opens a standard `EventSource` connection to the Next.js SSE endpoint (e.g. `/api/events`). No authentication token is embedded in the URL or JavaScript bundle.
@@ -80,22 +93,27 @@ Browser clients — including the waiting room display and staff dashboards buil
 
 ## Supported Events
 
-The `SignalRNotificationConsumer` handles **13 event types** across patient trajectories, queue management, and consultations. All events are delivered to clients via the `ReceiveNotification` handler.
+The `SignalRNotificationConsumer` handles **13 event types** across queue management, cashier, consultation, and patient trajectory lifecycles. Each event type is delivered as a distinct method name — clients subscribe only to the methods they need.
 
 <CardGroup cols={2}>
   <Card title="Patient Trajectory Events">
-    - `PatientTrajectoryOpened`
-    - `PatientTrajectoryStageRecorded`
-    - `PatientTrajectoryCompleted`
-    - `PatientTrajectoryCancelled`
-    - `PatientTrajectoryRebuilt`
+    - `TrajectoryOpened` ← `PatientTrajectoryOpened`
+    - `TrajectoryStageRecorded` ← `PatientTrajectoryStageRecorded`
+    - `TrajectoryCompleted` ← `PatientTrajectoryCompleted`
+    - `TrajectoryCancelled` ← `PatientTrajectoryCancelled`
   </Card>
   <Card title="Queue & Consultation Events">
-    - `PatientRegistered`
     - `PatientCheckedIn`
     - `PatientCalled`
-    - Additional queue events
-    - Consultation lifecycle events
+    - `PatientAtConsultation` ← `PatientClaimedForAttention`
+    - `PatientAttentionCompleted`
+    - `PatientAbsentAtConsultation`
+  </Card>
+  <Card title="Cashier Events">
+    - `PatientCalledAtCashier`
+    - `PatientPaymentValidated`
+    - `PatientPaymentPending`
+    - `PatientAbsentAtCashier`
   </Card>
 </CardGroup>
 

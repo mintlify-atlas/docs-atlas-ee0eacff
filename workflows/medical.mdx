@@ -20,11 +20,19 @@ Room activation and deactivation are restricted to the **Supervisor** role. A ro
 curl -X POST https://your-clinic.local/api/medical/consulting-room/activate \
   -H "Authorization: Bearer eyJhbGciOi..." \
   -H "Content-Type: application/json" \
+  -H "X-Correlation-Id: CORR-room-activate-001" \
   -d '{
     "roomId": "ROOM-01",
-    "assignedDoctorId": "DOCTOR-007"
+    "roomName": "Consultorio 1"
   }'
 ```
+
+**Request body fields:**
+
+| Field | Type | Description |
+|---|---|---|
+| `roomId` | string | Unique identifier of the consulting room |
+| `roomName` | string | Human-readable display name for the room |
 
 **Successful response (`200 OK`):**
 
@@ -47,10 +55,17 @@ curl -X POST https://your-clinic.local/api/medical/consulting-room/activate \
 curl -X POST https://your-clinic.local/api/medical/consulting-room/deactivate \
   -H "Authorization: Bearer eyJhbGciOi..." \
   -H "Content-Type: application/json" \
+  -H "X-Correlation-Id: CORR-room-deactivate-001" \
   -d '{
     "roomId": "ROOM-01"
   }'
 ```
+
+**Request body fields:**
+
+| Field | Type | Description |
+|---|---|---|
+| `roomId` | string | Unique identifier of the consulting room to deactivate |
 
 **Successful response (`200 OK`):**
 
@@ -85,9 +100,10 @@ curl -X POST https://your-clinic.local/api/medical/finish-consultation \
   -H "Content-Type: application/json" \
   -d '{
     "turnId": "TURN-00045",
+    "queueId": "Q-2026-03-19-MAIN",
     "patientId": "PAT-0045",
-    "roomId": "ROOM-01",
-    "outcome": "Completed"
+    "consultingRoomId": "ROOM-01",
+    "outcome": "completed"
   }'
 ```
 
@@ -95,10 +111,11 @@ curl -X POST https://your-clinic.local/api/medical/finish-consultation \
 
 | Field | Type | Description |
 |---|---|---|
-| `turnId` | string | Turn identifier |
+| `turnId` | string | Turn identifier (required by DTO, not used by handler) |
+| `queueId` | string | The active queue the patient belongs to |
 | `patientId` | string | Patient being discharged |
-| `roomId` | string | Consulting room where the visit took place |
-| `outcome` | string | Consultation outcome descriptor |
+| `consultingRoomId` | string | Consulting room where the visit took place |
+| `outcome` | string | Consultation outcome descriptor (required by DTO, not used by handler) |
 
 **Successful response (`200 OK`):**
 
@@ -112,7 +129,7 @@ curl -X POST https://your-clinic.local/api/medical/finish-consultation \
 ```
 
 <Note>
-  The `turnId` and `outcome` fields are declared as required in the DTO and must be included to pass validation, but the command handler **does not use them**. The trajectory is resolved and closed using `patientId` and `roomId` only. This behaviour may change in a future release.
+  The `turnId` and `outcome` fields are declared as required in the DTO and must be included to pass validation, but the command handler **does not use them**. The trajectory is resolved and closed using `queueId`, `patientId`, and `consultingRoomId`. This behaviour may change in a future release.
 </Note>
 
 <Tip>
@@ -132,10 +149,23 @@ curl -X POST https://your-clinic.local/api/medical/mark-absent \
   -H "Authorization: Bearer eyJhbGciOi..." \
   -H "Content-Type: application/json" \
   -d '{
+    "turnId": "TURN-00045",
+    "queueId": "Q-2026-03-19-MAIN",
     "patientId": "PAT-0045",
-    "roomId": "ROOM-01"
+    "consultingRoomId": "ROOM-01",
+    "reason": "No ingresó al consultorio"
   }'
 ```
+
+**Request body fields:**
+
+| Field | Type | Description |
+|---|---|---|
+| `turnId` | string | Turn identifier (required by DTO, not used by handler) |
+| `queueId` | string | The active queue the patient belongs to |
+| `patientId` | string | Patient to mark as absent |
+| `consultingRoomId` | string | Consulting room where absence was recorded |
+| `reason` | string | Reason for absence (required by DTO, not used by handler) |
 
 **Successful response (`200 OK`):**
 
@@ -155,7 +185,6 @@ curl -X POST https://your-clinic.local/api/medical/mark-absent \
 | `400 Bad Request` | Validation error, or attempting to deactivate a non-existent room |
 | `401 Unauthorized` | Missing or expired Bearer token |
 | `403 Forbidden` | Insufficient role — room management requires Supervisor; consultation operations require Doctor or Supervisor |
-| `404 Not Found` | Patient trajectory or queue not found |
 | `409 Conflict` | Concurrency conflict on the patient trajectory |
 | `422 Unprocessable Entity` | Invalid domain state transition — e.g. finishing a consultation that has not started |
 | `503 Service Unavailable` | The service is temporarily unavailable |
