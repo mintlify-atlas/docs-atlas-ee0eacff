@@ -18,17 +18,17 @@ Every patient visit follows a defined flow through the system. Staff at each sta
 
 ```text
 (start) → Recepcion → Caja → LlamadoConsulta → EnConsulta → TrayectoriaFinalizada
-                                                            ↘ TrayectoriaCancelada
+                           ↘ TrayectoriaCancelada (any active stage)
 ```
 
 | Stage | Actor | Description |
 |---|---|---|
 | **Recepcion** | Receptionist | Patient is registered and checked in to the waiting queue |
 | **Caja** | Cashier | Patient completes administrative and payment steps |
-| **LlamadoConsulta** | System / Nurse | Patient is called to the consulting room |
+| **LlamadoConsulta** | Doctor | Patient has been called to the consulting room but has not yet entered |
 | **EnConsulta** | Doctor | Active medical consultation is in progress |
 | **TrayectoriaFinalizada** | System | Trajectory completed successfully |
-| **TrayectoriaCancelada** | Staff | Trajectory cancelled at any point |
+| **TrayectoriaCancelada** | Staff | Trajectory cancelled at any point before completion |
 
 ## Key Capabilities
 

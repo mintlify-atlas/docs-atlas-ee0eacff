@@ -119,7 +119,7 @@ curl -X POST "https://your-clinic.local/api/waiting-room/claim-next?queueId=Q-20
 
 | Status | Meaning |
 |---|---|
-| `400 Bad Request` | Missing or invalid fields (e.g. `queueId` query param absent, `consultingRoomId` not resolved) |
+| `400 Bad Request` | Missing or invalid fields (e.g. `queueId` query param absent, `roomId` not resolved) |
 | `401 Unauthorized` | Missing or expired Bearer token |
 | `403 Forbidden` | Authenticated user does not have the Doctor or Supervisor role |
 | `409 Conflict` | Concurrency conflict — another doctor claimed the patient simultaneously |

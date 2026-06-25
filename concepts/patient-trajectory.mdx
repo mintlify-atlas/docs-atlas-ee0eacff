@@ -1,7 +1,7 @@
 ---
 title: "Patient Trajectory: Event-Sourced Clinical Journeys"
 sidebarTitle: Patient Trajectory
-description: Learn how PatientTrajectory uses Event Sourcing and a five-state lifecycle to build an immutable, auditable record of every patient visit in RLApp V2.
+description: Learn how PatientTrajectory uses Event Sourcing and a six-stage lifecycle to build an immutable, auditable record of every patient visit in RLApp V2.
 ---
 
 A **Patient Trajectory** (`PatientTrajectory`) is the core aggregate root in RLApp V2. It represents the complete, ordered journey of a patient through the clinic — from the moment they check in at reception through to the end of their consultation or cancellation. Every state change is captured as an immutable domain event, making the trajectory a full, auditable record of care.
@@ -15,15 +15,16 @@ A trajectory progresses through a fixed sequence of stages. Transitions are alwa
 | *(start)* | Trajectory not yet opened |
 | `Recepcion` | Patient has checked in at reception |
 | `Caja` | Patient's payment has been validated at the cashier |
-| `Consulta` | Patient is in the consultation stage with the doctor |
+| `LlamadoConsulta` | Patient has been called to the consulting room |
+| `EnConsulta` | Patient is in the consultation room with the doctor |
 | `TrayectoriaFinalizada` | Consultation completed — trajectory closed successfully (terminal state) |
 | `TrayectoriaCancelada` | Trajectory cancelled at any point before completion (terminal state) |
 
 The allowed flow is:
 
 ```text
-(start) → Recepcion → Caja → Consulta → TrayectoriaFinalizada
-                    ↘ TrayectoriaCancelada (any active stage)
+(start) → Recepcion → Caja → LlamadoConsulta → EnConsulta → TrayectoriaFinalizada
+                           ↘ TrayectoriaCancelada (any active stage)
 ```
 
 ## Event Sourcing
@@ -39,8 +40,11 @@ RLApp V2 uses **Event Sourcing** to manage trajectory state. Rather than storing
   <Step title="PatientPaymentValidated">
     The cashier confirms payment. Records the **Caja** stage on the trajectory.
   </Step>
-  <Step title="PatientClaimedForAttention / PatientClaimedForConsultation">
-    The doctor claims the patient and the consultation begins. Records the **Consulta** stage on the trajectory.
+  <Step title="PatientCalledToRoom">
+    A doctor calls the patient specifically to a consulting room. Records the **LlamadoConsulta** stage on the trajectory.
+  </Step>
+  <Step title="PatientClaimedForConsultation">
+    The doctor inside the consulting room claims the patient and the consultation begins. Records the **EnConsulta** stage on the trajectory.
   </Step>
   <Step title="PatientAttentionCompleted / ConsultationFinished">
     The consultation ends. The trajectory transitions to the **TrayectoriaFinalizada** terminal state and is closed.
@@ -190,7 +194,7 @@ The following invariants are enforced by the domain model and cannot be bypassed
 </Accordion>
 
 <Accordion title="Sequential state transitions only">
-  Each transition must originate from the correct preceding state. For example, `PatientCalled` can only be applied when the trajectory is in `Caja`. Applying an event out of order raises a domain exception.
+  Each transition must originate from the correct preceding state. For example, `PatientCalledToRoom` can only be applied when the trajectory is in `Caja`. Applying an event out of order raises a domain exception.
 </Accordion>
 
 <Accordion title="Immutable, append-only history">
