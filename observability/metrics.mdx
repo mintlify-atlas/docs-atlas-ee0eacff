@@ -1,0 +1,113 @@
+---
+title: "OpenTelemetry Tracing and Prometheus Metrics in RLApp V2"
+sidebarTitle: "Metrics"
+description: "How RLApp V2 instruments distributed tracing and exposes Prometheus metrics via OpenTelemetry for trajectory, messaging, and outbox observability."
+---
+
+RLApp V2 is instrumented end-to-end with OpenTelemetry. Distributed traces span the full request lifecycle — from incoming HTTP calls through Entity Framework Core queries, MassTransit message dispatch, and domain-level trajectory processing — while custom meters emit counters and gauges that Prometheus can scrape directly from the running API. This page documents every activity source, meter, and integration point.
+
+## OpenTelemetry Configuration
+
+The full tracing and metrics pipeline is wired up in `Program.cs` using the OpenTelemetry SDK. Tracing and metrics share a single `AddOpenTelemetry()` registration to keep the configuration co-located and easy to extend.
+
+```csharp
+builder.Services.AddOpenTelemetry()
+    .WithTracing(tracing => tracing
+        .AddAspNetCoreInstrumentation()
+        .AddEntityFrameworkCoreInstrumentation()
+        .AddSource("MassTransit")
+        .AddSource(PatientTrajectoryTelemetry.ActivitySourceName)
+        .AddSource(MessageFlowTelemetry.ActivitySourceName)
+        .AddConsoleExporter())
+    .WithMetrics(metrics => metrics
+        .AddAspNetCoreInstrumentation()
+        .AddRuntimeInstrumentation()
+        .AddMeter(PatientTrajectoryTelemetry.MeterName)
+        .AddMeter(RealtimeChannelTelemetry.MeterName)
+        .AddMeter(OutboxProcessorTelemetry.MeterName)
+        .AddPrometheusExporter());
+```
+
+<Note>
+  The console exporter on the tracing pipeline is active in all environments. In production, replace or supplement it with an OTLP exporter pointed at your collector (e.g. OpenTelemetry Collector → Tempo or Jaeger).
+</Note>
+
+## Distributed Tracing
+
+Tracing records the causal chain of work performed for each operation as a tree of spans. RLApp V2 subscribes to five activity sources that together cover every significant processing boundary.
+
+<CardGroup cols={2}>
+  <Card title="ASP.NET Core">
+    Automatic instrumentation provided by `AddAspNetCoreInstrumentation()`. Creates a root span for every inbound HTTP request, capturing route, status code, and exception details.
+  </Card>
+  <Card title="Entity Framework Core">
+    Automatic instrumentation provided by `AddEntityFrameworkCoreInstrumentation()`. Creates child spans for every SQL command executed through the DbContext, including query text (configurable).
+  </Card>
+  <Card title="MassTransit">
+    Instrument source: `"MassTransit"`. Covers message publish, send, and consume operations on RabbitMQ. Enables end-to-end trace propagation from the HTTP handler that publishes a command through to the consumer that processes it.
+  </Card>
+  <Card title="PatientTrajectoryTelemetry">
+    Instrument source: `PatientTrajectoryTelemetry.ActivitySourceName`. Custom spans created at the domain layer for trajectory-level operations (open, stage recorded, complete, cancel). Use these spans to measure aggregate processing time and identify slow stages.
+  </Card>
+  <Card title="MessageFlowTelemetry">
+    Instrument source: `MessageFlowTelemetry.ActivitySourceName`. Spans that capture the flow of a message from the outbox write through broker delivery and consumer acknowledgement, making it possible to measure end-to-end messaging latency.
+  </Card>
+</CardGroup>
+
+<Tip>
+  Because MassTransit propagates the W3C `traceparent` header, a single distributed trace can link an HTTP request that triggers a domain event all the way through RabbitMQ delivery and SignalR notification in one timeline — no correlation IDs need to be threaded manually.
+</Tip>
+
+## Custom Meters
+
+Three custom `System.Diagnostics.Metrics.Meter` instances emit domain-specific measurements that go beyond what the framework instruments automatically.
+
+<Accordion title="PatientTrajectoryTelemetry.MeterName — Trajectory metrics">
+  Instruments trajectory processing throughput and outcomes. Useful for dashboards that track how many trajectories were opened, completed, or cancelled over a time window, and for alerting on unexpected cancellation spikes or processing slowdowns.
+
+  **Registered via:** `.AddMeter(PatientTrajectoryTelemetry.MeterName)`
+</Accordion>
+
+<Accordion title="RealtimeChannelTelemetry.MeterName — SignalR channel metrics">
+  Instruments the health and throughput of the SignalR notification channel. Tracks metrics such as the number of notifications dispatched, active connection count, and publish failure rate. The health check for `realtime-channel` is backed by data from this meter.
+
+  **Registered via:** `.AddMeter(RealtimeChannelTelemetry.MeterName)`
+</Accordion>
+
+<Accordion title="OutboxProcessorTelemetry.MeterName — Outbox processing metrics">
+  Instruments the transactional outbox pipeline. Tracks batch sizes processed per polling cycle, end-to-end outbox latency (time from write to publish), and any processing errors. Combined with the polling interval and batch size configuration, these metrics allow you to detect outbox backpressure before it affects real-time latency.
+
+  **Registered via:** `.AddMeter(OutboxProcessorTelemetry.MeterName)`
+</Accordion>
+
+## Prometheus Integration
+
+Prometheus metrics are served directly from the API process at the standard OpenTelemetry scraping path, enabled by the call to `AddPrometheusExporter()` and the middleware registration:
+
+```csharp
+app.UseOpenTelemetryPrometheusScrapingEndpoint();
+```
+
+Configure your Prometheus `scrape_config` to target the API host on the scraping path. All meters registered via `AddMeter(...)` — including the three custom meters above, ASP.NET Core instrumentation, and .NET runtime metrics — are automatically exposed in the Prometheus text format.
+
+<Info>
+  `.AddRuntimeInstrumentation()` adds .NET runtime metrics such as GC collection counts, heap size, thread pool queue length, and CPU time. These are available in Prometheus alongside your custom domain meters with no additional configuration.
+</Info>
+
+## Outbox Processor Configuration
+
+The `OutboxProcessor` is the component responsible for forwarding events from the `outbox_messages` table to RabbitMQ. Its polling behaviour is controlled by two environment variables that directly influence the metrics emitted by `OutboxProcessorTelemetry`.
+
+```yaml
+OutboxProcessor__PollingIntervalMs: 500
+OutboxProcessor__BatchSize: 50
+```
+
+| Variable | Value | Effect |
+|---|---|---|
+| `OutboxProcessor__PollingIntervalMs` | `500` | The processor polls for pending outbox messages every 500 milliseconds. Lower values reduce end-to-end latency but increase database query frequency. |
+| `OutboxProcessor__BatchSize` | `50` | Up to 50 messages are fetched and published per polling cycle. If the outbox grows faster than 100 messages/second, consider increasing batch size or reducing polling interval. |
+
+<Warning>
+  Reducing `PollingIntervalMs` below `500` without load-testing the database query impact is not recommended. At high event volume, aggressive polling can generate enough read load to contend with write operations on the `outbox_messages` table.
+</Warning>

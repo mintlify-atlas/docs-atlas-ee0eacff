@@ -1,0 +1,308 @@
+---
+title: "Patient Trajectories API: Querying and Rebuilding Journey Records"
+sidebarTitle: "Patient Trajectories"
+description: "Endpoints for querying, inspecting, and administratively rebuilding patient trajectory records across all visit stages in RLApp V2."
+---
+
+A patient trajectory is the complete record of a patient's journey through the waiting room system during a single visit — from initial reception through cashier payment and into the consulting room. Each trajectory tracks which stage the patient is currently in, when they entered and exited each stage, and the overall status of their visit. These endpoints allow support and supervisor roles to query live trajectories and, when necessary, trigger an administrative rebuild to repair inconsistent records.
+
+---
+
+## Trajectory ID Format
+
+Trajectory identifiers follow a structured format that encodes the queue, patient, and creation timestamp:
+
+```
+TRJ-Q-YYYY-MM-DD-{queueSuffix}-{patientId}-{timestamp}
+```
+
+**Example:** `TRJ-Q-2026-03-19-MAIN-PAT-0045-20260401091000000`
+
+---
+
+## Stage Values
+
+A trajectory progresses through the following stages:
+
+| Stage | Description |
+|-------|-------------|
+| `Recepcion` | Patient has been registered and is in the reception/waiting area. |
+| `Caja` | Patient is at or has been called to the cashier for payment. |
+| `LlamadoConsulta` | Patient has been called to the consulting room but has not yet entered. |
+| `EnConsulta` | Patient is currently in the consulting room. |
+| `TrayectoriaFinalizada` | The consultation was completed and the trajectory is closed. |
+| `TrayectoriaCancelada` | The trajectory was cancelled (e.g. patient marked absent at multiple stages). |
+
+---
+
+## List Patient Trajectories
+
+<br />
+
+**`GET /api/patient-trajectories`**
+
+Returns a paginated list of trajectories matching the supplied filters. At minimum a `patientId` must be provided. Results include only summary-level data — use the single-trajectory endpoint to retrieve stage-level detail.
+
+Requires the `SupportOrSupervisor` permission.
+
+<ParamField query="patientId" type="string" required>
+  Filter results to trajectories belonging to this patient (e.g. `PAT-0045`).
+</ParamField>
+<ParamField query="queueId" type="string">
+  Optionally narrow results to a specific queue (e.g. `Q-2026-03-19-MAIN`). When omitted, all queues are searched.
+</ParamField>
+
+**Response — 200 OK**
+
+<ResponseField name="total" type="integer">
+  Total number of trajectories matching the query.
+</ResponseField>
+<ResponseField name="items" type="array">
+  Array of trajectory summary objects.
+
+  <Expandable title="Item fields">
+    <ResponseField name="trajectoryId" type="string">
+      Unique trajectory identifier.
+    </ResponseField>
+    <ResponseField name="patientId" type="string">
+      The patient this trajectory belongs to.
+    </ResponseField>
+    <ResponseField name="queueId" type="string">
+      The queue in which this trajectory was created.
+    </ResponseField>
+    <ResponseField name="currentStage" type="string">
+      The stage the patient is currently in. See stage values above.
+    </ResponseField>
+    <ResponseField name="openedAt" type="string (ISO 8601)">
+      When the trajectory was first created.
+    </ResponseField>
+    <ResponseField name="lastUpdatedAt" type="string (ISO 8601)">
+      When the trajectory was last modified.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+```bash
+curl -G http://localhost:5094/api/patient-trajectories \
+  -H "Authorization: Bearer <token>" \
+  -H "X-Correlation-Id: <uuid>" \
+  --data-urlencode "patientId=PAT-0045" \
+  --data-urlencode "queueId=Q-2026-03-19-MAIN"
+```
+
+```json
+{
+  "total": 1,
+  "items": [
+    {
+      "trajectoryId": "TRJ-Q-2026-03-19-MAIN-PAT-0045-20260401091000000",
+      "patientId": "PAT-0045",
+      "queueId": "Q-2026-03-19-MAIN",
+      "currentStage": "EnConsulta",
+      "openedAt": "2026-04-01T09:10:00Z",
+      "lastUpdatedAt": "2026-04-01T09:15:00Z"
+    }
+  ]
+}
+```
+
+---
+
+## Get Single Trajectory
+
+<br />
+
+**`GET /api/patient-trajectories/{trajectoryId}`**
+
+Returns the full detail of a single trajectory, including the complete ordered list of stages the patient has passed through with entry and exit timestamps.
+
+Requires the `SupportOrSupervisor` permission.
+
+**Path Parameters**
+
+<ParamField path="trajectoryId" type="string" required>
+  The full trajectory identifier, e.g. `TRJ-Q-2026-03-19-MAIN-PAT-0045-20260401091000000`.
+</ParamField>
+
+**Response — 200 OK**
+
+<ResponseField name="trajectoryId" type="string">
+  Unique trajectory identifier.
+</ResponseField>
+<ResponseField name="patientId" type="string">
+  The patient this trajectory belongs to.
+</ResponseField>
+<ResponseField name="queueId" type="string">
+  The queue in which this trajectory was created.
+</ResponseField>
+<ResponseField name="currentStage" type="string">
+  The stage the patient is currently in.
+</ResponseField>
+<ResponseField name="openedAt" type="string (ISO 8601)">
+  When the trajectory was first created.
+</ResponseField>
+<ResponseField name="lastUpdatedAt" type="string (ISO 8601)">
+  When the trajectory was last modified.
+</ResponseField>
+<ResponseField name="stages" type="array">
+  Ordered list of all stages the patient has entered, including the current active stage.
+
+  <Expandable title="Stage entry fields">
+    <ResponseField name="stage" type="string">
+      Name of the stage (e.g. `Recepcion`, `Caja`, `EnConsulta`).
+    </ResponseField>
+    <ResponseField name="enteredAt" type="string (ISO 8601)">
+      When the patient entered this stage.
+    </ResponseField>
+    <ResponseField name="exitedAt" type="string (ISO 8601) | null">
+      When the patient left this stage. `null` if this is the current active stage.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+```bash
+curl http://localhost:5094/api/patient-trajectories/TRJ-Q-2026-03-19-MAIN-PAT-0045-20260401091000000 \
+  -H "Authorization: Bearer <token>" \
+  -H "X-Correlation-Id: <uuid>"
+```
+
+```json
+{
+  "trajectoryId": "TRJ-Q-2026-03-19-MAIN-PAT-0045-20260401091000000",
+  "patientId": "PAT-0045",
+  "queueId": "Q-2026-03-19-MAIN",
+  "currentStage": "EnConsulta",
+  "openedAt": "2026-04-01T09:10:00Z",
+  "lastUpdatedAt": "2026-04-01T09:15:00Z",
+  "stages": [
+    {
+      "stage": "Recepcion",
+      "enteredAt": "2026-04-01T09:10:00Z",
+      "exitedAt": "2026-04-01T09:12:00Z"
+    },
+    {
+      "stage": "Caja",
+      "enteredAt": "2026-04-01T09:12:00Z",
+      "exitedAt": "2026-04-01T09:14:00Z"
+    },
+    {
+      "stage": "EnConsulta",
+      "enteredAt": "2026-04-01T09:15:00Z",
+      "exitedAt": null
+    }
+  ]
+}
+```
+
+**Error Responses**
+
+| Status | Meaning |
+|--------|---------|
+| `401 Unauthorized` | No valid `Authorization` header was provided. |
+| `403 Forbidden` | The authenticated user lacks the `SupportOrSupervisor` permission. |
+| `404 Not Found` | No trajectory exists for the supplied `trajectoryId`. |
+
+---
+
+## Rebuild Patient Trajectories
+
+<br />
+
+**`POST /api/patient-trajectories/rebuild`**
+
+Triggers an administrative job that reprocesses domain events to reconstruct trajectory records. This is a support-only operation intended for use when trajectory state has become inconsistent due to event processing failures or data migration.
+
+Requires the `SupportOnly` permission. Both `X-Correlation-Id` and `X-Idempotency-Key` headers are **required** for this endpoint.
+
+<Note>
+  Use `dryRun: true` to validate the rebuild scope and count the number of events and trajectories that would be affected **without materializing any changes**. Always perform a dry run before executing a live rebuild on production data.
+</Note>
+
+**Required Headers**
+
+| Header | Description |
+|--------|-------------|
+| `X-Correlation-Id` | A UUID used to trace this request through the system. Required for rebuild operations. |
+| `X-Idempotency-Key` | A UUID that scopes idempotency. A 409 is returned if a rebuild is already running with the same scope and idempotency key. Note: idempotency keys are not persisted or enforced beyond duplicate detection for in-flight jobs. |
+
+**Request Body**
+
+<ParamField body="queueId" type="string" required>
+  The queue whose trajectory events should be reprocessed (e.g. `Q-2026-03-19-MAIN`).
+</ParamField>
+<ParamField body="patientId" type="string">
+  Optionally narrow the rebuild scope to a single patient within the queue (e.g. `PAT-0045`). When omitted, all patients in the specified queue are included.
+</ParamField>
+<ParamField body="dryRun" type="boolean">
+  When `true`, validates the rebuild scope and reports event/trajectory counts without writing any changes. Defaults to `false`.
+</ParamField>
+
+**Response — 200 OK**
+
+<ResponseField name="jobId" type="string">
+  Unique identifier for the rebuild job, e.g. `TRJ-REBUILD-01f7dce2...`.
+</ResponseField>
+<ResponseField name="acceptedAt" type="string (ISO 8601)">
+  When the rebuild job was accepted by the system.
+</ResponseField>
+<ResponseField name="scope" type="string">
+  Human-readable description of the rebuild scope, e.g. `queue:Q-2026-03-19-MAIN|patient:PAT-0045`.
+</ResponseField>
+<ResponseField name="dryRun" type="boolean">
+  Whether this job ran in dry-run mode.
+</ResponseField>
+<ResponseField name="status" type="string">
+  Current job status. `Accepted` on immediate response; may transition asynchronously.
+</ResponseField>
+<ResponseField name="eventsProcessed" type="integer">
+  Number of domain events processed (or that would be processed in a dry run).
+</ResponseField>
+<ResponseField name="trajectoriesProcessed" type="integer">
+  Number of trajectory records rebuilt (or counted in a dry run).
+</ResponseField>
+
+<Warning>
+  If a rebuild is already in progress for the same scope and idempotency key, the endpoint returns **409 Conflict**. Use a new `X-Idempotency-Key` value to submit a separate rebuild request.
+</Warning>
+
+**Dry run example:**
+
+```bash
+curl -X POST http://localhost:5094/api/patient-trajectories/rebuild \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -H "X-Correlation-Id: 550e8400-e29b-41d4-a716-446655440000" \
+  -H "X-Idempotency-Key: 7c9e6679-7425-40de-944b-e07fc1f90ae7" \
+  -d '{
+    "queueId": "Q-2026-03-19-MAIN",
+    "patientId": "PAT-0045",
+    "dryRun": true
+  }'
+```
+
+**Live rebuild example:**
+
+```bash
+curl -X POST http://localhost:5094/api/patient-trajectories/rebuild \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -H "X-Correlation-Id: 550e8400-e29b-41d4-a716-446655440000" \
+  -H "X-Idempotency-Key: 7c9e6679-7425-40de-944b-e07fc1f90ae7" \
+  -d '{
+    "queueId": "Q-2026-03-19-MAIN",
+    "patientId": "PAT-0045",
+    "dryRun": false
+  }'
+```
+
+```json
+{
+  "jobId": "TRJ-REBUILD-01f7dce2...",
+  "acceptedAt": "2026-04-01T09:00:00Z",
+  "scope": "queue:Q-2026-03-19-MAIN|patient:PAT-0045",
+  "dryRun": false,
+  "status": "Accepted",
+  "eventsProcessed": 3,
+  "trajectoriesProcessed": 1
+}
+```

@@ -1,0 +1,177 @@
+---
+title: "Cashier Workflow: Validating Payments and Managing Queue Flow"
+sidebarTitle: "Cashier"
+description: "Guide for cashiers to call patients from the queue and handle payment validation, pending status, or absence marking in RLApp V2."
+---
+
+The cashier workflow handles the financial clearance stage of a patient's visit. Cashiers and Supervisors use the `/cashier` frontend page to call patients from the queue one at a time and then record the outcome: a validated payment, a deferred pending status, or an absence when the patient does not appear at the window.
+
+<Steps>
+
+  <Step title="Call the Next Patient">
+    Calling the next patient moves them from the waiting queue to the cashier station and returns their identifiers so the cashier knows who to expect at the window.
+
+    **Endpoint:** `POST /api/cashier/call-next`
+
+    **Required role:** Cashier or Supervisor
+
+    ```bash
+    curl -X POST https://your-clinic.local/api/cashier/call-next \
+      -H "Authorization: Bearer eyJhbGciOi..." \
+      -H "Content-Type: application/json" \
+      -d '{
+        "queueId": "Q-2026-03-19-MAIN",
+        "cashierStationId": "CASHIER-01"
+      }'
+    ```
+
+    **Successful response (`200 OK`) — `PatientCallResult`:**
+
+    ```json
+    {
+      "patientId": "PAT-0045",
+      "calledAt": "2026-03-19T14:15:00Z",
+      "queuePosition": 1
+    }
+    ```
+
+    <Note>
+      The `cashierStationId` field is required by the request DTO but is **not used by the command handler** in the current implementation. Include it for forward-compatibility but do not rely on it to route the call to a specific station.
+    </Note>
+  </Step>
+
+  <Step title="Record the Payment Outcome">
+    After calling the patient, the cashier records one of three outcomes. Choose the endpoint that matches what happened at the window.
+
+    <CardGroup cols={3}>
+      <Card title="Validate Payment" icon="circle-check">
+        Payment received and confirmed.
+      </Card>
+      <Card title="Mark Pending" icon="clock">
+        Payment deferred — patient will settle later.
+      </Card>
+      <Card title="Mark Absent" icon="user-slash">
+        Patient did not appear at the cashier window.
+      </Card>
+    </CardGroup>
+
+    ### Option A — Validate Payment
+
+    Use this when the patient has paid and the transaction is confirmed.
+
+    **Endpoint:** `POST /api/cashier/validate-payment`
+
+    ```bash
+    curl -X POST https://your-clinic.local/api/cashier/validate-payment \
+      -H "Authorization: Bearer eyJhbGciOi..." \
+      -H "Content-Type: application/json" \
+      -d '{
+        "turnId": "TURN-00045",
+        "queueId": "Q-2026-03-19-MAIN",
+        "patientId": "PAT-0045",
+        "paymentReference": "PAY-20260319-0001",
+        "validatedAmount": 85.50
+      }'
+    ```
+
+    **Request body fields:**
+
+    | Field | Type | Description |
+    |---|---|---|
+    | `turnId` | string | Turn identifier |
+    | `queueId` | string | The active queue |
+    | `patientId` | string | Patient being processed |
+    | `paymentReference` | string | External payment reference number |
+    | `validatedAmount` | number | Amount confirmed as paid |
+
+    **Successful response (`200 OK`):**
+
+    ```json
+    {
+      "success": true,
+      "message": "Operation completed successfully",
+      "correlationId": "CORR-...",
+      "executedAt": "2026-03-19T14:20:00Z"
+    }
+    ```
+
+    <Warning>
+      The `turnId` and `paymentReference` fields are declared as required in the DTO and will trigger a `400 Bad Request` if omitted, but the handler **does not use them**. The actual payment operation is resolved using `queueId` + `patientId` only.
+    </Warning>
+
+    ---
+
+    ### Option B — Mark Payment Pending
+
+    Use this when the patient cannot pay immediately and the clinic allows deferred settlement.
+
+    **Endpoint:** `POST /api/cashier/mark-payment-pending`
+
+    ```bash
+    curl -X POST https://your-clinic.local/api/cashier/mark-payment-pending \
+      -H "Authorization: Bearer eyJhbGciOi..." \
+      -H "Content-Type: application/json" \
+      -d '{
+        "queueId": "Q-2026-03-19-MAIN",
+        "patientId": "PAT-0045"
+      }'
+    ```
+
+    **Successful response (`200 OK`):**
+
+    ```json
+    {
+      "success": true,
+      "message": "Operation completed successfully",
+      "correlationId": "CORR-...",
+      "executedAt": "2026-03-19T14:20:00Z"
+    }
+    ```
+
+    ---
+
+    ### Option C — Mark Absent at Cashier
+
+    Use this when the patient was called but did not present at the cashier window.
+
+    **Endpoint:** `POST /api/cashier/mark-absent`
+
+    ```bash
+    curl -X POST https://your-clinic.local/api/cashier/mark-absent \
+      -H "Authorization: Bearer eyJhbGciOi..." \
+      -H "Content-Type: application/json" \
+      -d '{
+        "queueId": "Q-2026-03-19-MAIN",
+        "patientId": "PAT-0045"
+      }'
+    ```
+
+    **Successful response (`200 OK`):**
+
+    ```json
+    {
+      "success": true,
+      "message": "Operation completed successfully",
+      "correlationId": "CORR-...",
+      "executedAt": "2026-03-19T14:20:00Z"
+    }
+    ```
+
+    <Note>
+      The `mark-absent` handler internally injects `ROOM-CASHIER` as the location identifier for the absence event. You do not need to supply a location in the request body.
+    </Note>
+  </Step>
+
+</Steps>
+
+## Error Reference
+
+| Status | Meaning |
+|---|---|
+| `400 Bad Request` | Missing or invalid fields in the request body |
+| `401 Unauthorized` | Missing or expired Bearer token |
+| `403 Forbidden` | Authenticated user does not have the Cashier or Supervisor role |
+| `404 Not Found` | Patient or queue not found |
+| `409 Conflict` | Concurrency conflict on the patient trajectory |
+| `422 Unprocessable Entity` | Invalid domain state transition — e.g. trying to validate payment for a patient not yet at the cashier stage |
+| `503 Service Unavailable` | The service is temporarily unavailable |

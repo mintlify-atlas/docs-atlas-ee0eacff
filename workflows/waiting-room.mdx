@@ -1,0 +1,113 @@
+---
+title: "Waiting Room Operations: Calling and Claiming Patients"
+sidebarTitle: "Waiting Room"
+description: "How the waiting room display, doctor call-patient, and claim-next endpoints work together to move patients from queue to consultation."
+---
+
+The waiting room module bridges the gap between patient check-in and the consulting room. A public display screen shows the current queue state in real time, while doctors use the `/waiting-room` frontend page to call specific patients or claim the next available one when a room becomes free.
+
+## Real-Time Display
+
+The waiting room screen receives live queue updates through a **SignalR / SSE bridge** rather than polling the REST API. This ensures that patient name displays and turn indicators update the moment a state change occurs — no manual refresh required.
+
+The default public queue shown on the display is controlled by the server-side environment variable:
+
+```
+PUBLIC_WAITING_ROOM_DEFAULT_QUEUE_ID=CONSULTA-EXTERNA-PRINCIPAL
+```
+
+<Info>
+  Read endpoints for the waiting room are handled by `WaitingRoomReadController`. These endpoints are intended for the display screen and do not require a staff JWT in a standard public-display deployment. Check your instance configuration for any access restrictions applied to your environment.
+</Info>
+
+## Doctor Operations
+
+Doctors interact with the queue through two mutation endpoints: **call-patient** (call a specific patient by ID) and **claim-next** (automatically take the next patient in line). Both require an active JWT with the Doctor or Supervisor role.
+
+### Call a Specific Patient
+
+Use this endpoint when a doctor wants to summon a particular patient — for example, one who was previously skipped or who has a priority flag.
+
+**Endpoint:** `POST /api/waiting-room/call-patient`
+
+<Warning>
+  This endpoint has an **inconsistent interface**: `queueId` is passed as a **query string parameter**, not in the request body as with all other mutation endpoints in the API. Ensure your HTTP client appends it to the URL.
+</Warning>
+
+```bash
+curl -X POST "https://your-clinic.local/api/waiting-room/call-patient?queueId=Q-2026-03-19-MAIN" \
+  -H "Authorization: Bearer eyJhbGciOi..." \
+  -H "Content-Type: application/json" \
+  -d '{
+    "patientId": "PAT-0045"
+  }'
+```
+
+**Query parameter:**
+
+| Parameter | Type | Description |
+|---|---|---|
+| `queueId` | string | The active queue the patient belongs to (**query string, not body**) |
+
+**Request body:**
+
+| Field | Type | Description |
+|---|---|---|
+| `patientId` | string | The patient to call |
+
+**Successful response (`200 OK`):**
+
+```json
+{
+  "success": true,
+  "message": "Operation completed successfully",
+  "correlationId": "CORR-...",
+  "executedAt": "2026-03-19T14:15:00Z"
+}
+```
+
+<Note>
+  If a `turnId` field is included in the request body it will be accepted without error but the backend handler **does not use it**. Patient routing is resolved via `patientId` and the `queueId` query parameter only.
+</Note>
+
+### Claim the Next Patient
+
+Use this endpoint when a consulting room is free and the doctor wants to take whoever is next in the queue. The server selects the next eligible patient automatically.
+
+**Endpoint:** `POST /api/waiting-room/claim-next`
+
+```bash
+curl -X POST https://your-clinic.local/api/waiting-room/claim-next \
+  -H "Authorization: Bearer eyJhbGciOi..." \
+  -H "Content-Type: application/json" \
+  -d '{
+    "queueId": "Q-2026-03-19-MAIN",
+    "roomId": "ROOM-01"
+  }'
+```
+
+**Successful response (`200 OK`) — `ClaimedPatientResult`:**
+
+```json
+{
+  "patientId": "PAT-0045",
+  "roomId": "ROOM-01",
+  "claimedAt": "2026-03-19T14:18:00Z"
+}
+```
+
+<Warning>
+  The `ClaimedPatientResult` response does **not** include `turnId`, `turnNumber`, or `claimStatus`. If your frontend needs to display a turn number, retrieve it separately from the read endpoints after a successful claim.
+</Warning>
+
+## Error Reference
+
+| Status | Meaning |
+|---|---|
+| `400 Bad Request` | Missing or invalid fields (e.g. `queueId` query param absent) |
+| `401 Unauthorized` | Missing or expired Bearer token |
+| `403 Forbidden` | Authenticated user does not have the Doctor or Supervisor role |
+| `404 Not Found` | Patient or queue not found |
+| `409 Conflict` | Concurrency conflict — another doctor claimed the patient simultaneously |
+| `422 Unprocessable Entity` | Invalid domain state transition for the patient trajectory |
+| `503 Service Unavailable` | The service is temporarily unavailable |

@@ -1,0 +1,110 @@
+---
+title: "Health Check Endpoints for RLApp V2 Monitoring"
+sidebarTitle: "Health Checks"
+description: "Reference for RLApp V2 health check endpoints, response format, per-check coverage, and Docker Compose probe configuration."
+---
+
+RLApp V2 exposes a set of dedicated HTTP health check endpoints that orchestrators, load balancers, and monitoring tools can probe to assess the readiness, liveness, and startup state of the API. All health endpoints are **public** — no authentication token is required to call them — so that infrastructure tooling can always reach them regardless of application state.
+
+## Endpoints
+
+Each endpoint serves a different operational concern. Use the most specific endpoint for each probe type to avoid masking startup failures as liveness failures (or vice versa).
+
+| Endpoint | Purpose | Checks included |
+|---|---|---|
+| `GET /health` | Full health report — all registered checks | All checks |
+| `GET /health/ready` | Readiness — is the application able to serve traffic? | All checks |
+| `GET /health/startup` | Startup validation — has the application finished initialising? | Checks tagged `startup` |
+| `GET /health/live` | Liveness — is the process alive and not deadlocked? | Checks tagged `live` |
+
+<Info>
+  Kubernetes users should wire `/health/startup` to the `startupProbe`, `/health/live` to the `livenessProbe`, and `/health/ready` to the `readinessProbe`. This mirrors the intent of the tag-based filtering used by each endpoint.
+</Info>
+
+## Response Format
+
+Every health endpoint returns `application/json`. The top-level `status` field reflects the worst status across all evaluated checks: if any check is `Unhealthy`, the top-level status is `Unhealthy`; if any check is `Degraded` but none are `Unhealthy`, the top-level status is `Degraded`.
+
+```json
+{
+  "status": "Healthy",
+  "details": [
+    { "key": "npgsql", "status": "Healthy", "description": null },
+    { "key": "rabbitmq", "status": "Healthy", "description": null },
+    { "key": "realtime-channel", "status": "Healthy", "description": null },
+    { "key": "Self", "status": "Healthy", "description": null }
+  ]
+}
+```
+
+**Possible status values:**
+
+| Value | Meaning |
+|---|---|
+| `Healthy` | The check passed without issue |
+| `Degraded` | The check detected a non-critical problem; the service is operational but impaired |
+| `Unhealthy` | The check failed; the service should not receive traffic |
+
+The `description` field is `null` when healthy and contains a human-readable message when `Degraded` or `Unhealthy`.
+
+## What Each Check Covers
+
+<Accordion title="npgsql — PostgreSQL connectivity">
+  Verifies that the application can open a connection to the PostgreSQL database and execute a lightweight query. A failure here indicates that the database is unreachable or the connection string is misconfigured. This check affects readiness.
+</Accordion>
+
+<Accordion title="rabbitmq — RabbitMQ broker">
+  Verifies connectivity to the RabbitMQ message broker. This check is **optional** and is only registered when the environment variable `HEALTHCHECKS_RABBITMQ_ENABLED` is set to `true`. When disabled, RabbitMQ failures will not surface in health responses — use this setting only in environments where the broker is not required (e.g. lightweight local development).
+</Accordion>
+
+<Accordion title="Projection lag check">
+  Monitors the lag between domain events being published and read-model projections being updated. Elevated lag indicates that the projection worker is falling behind, which may cause stale data to be served to clients.
+</Accordion>
+
+<Accordion title="realtime-channel — SignalR channel">
+  Reports `Degraded` when the most recent attempt to publish a notification via the SignalR hub failed **and** there are currently active client connections. A degraded realtime channel means connected staff clients are not receiving live updates, but the core API remains operational. The check returns `Healthy` when there are no active connections, regardless of publish status.
+</Accordion>
+
+<Accordion title="Self">
+  A trivial check that always returns `Healthy` as long as the ASP.NET Core health check middleware itself is running. This is the minimal signal used by liveness probes to confirm the process has not hung.
+</Accordion>
+
+## Docker Compose Health Check Configuration
+
+The following probe configurations are used in the `docker-compose.yml` for local and CI environments.
+
+**Backend API:**
+
+```yaml
+healthcheck:
+  test: curl --fail --silent http://127.0.0.1:8080/health/startup || exit 1
+  interval: 15s
+  timeout: 5s
+  retries: 5
+  start_period: 25s
+```
+
+The startup probe uses `/health/startup` so that Docker waits for the application to fully initialise (migrations, projection warm-up, etc.) before marking the container healthy. The `start_period` of 25 seconds gives the .NET runtime time to JIT-compile before the first probe fires.
+
+**Frontend (Next.js):**
+
+```yaml
+healthcheck:
+  test: node -e "fetch('http://127.0.0.1:3000/api/health').then(r => process.exit(r.ok ? 0 : 1))"
+  interval: 15s
+  timeout: 5s
+  retries: 5
+  start_period: 30s
+```
+
+The frontend probe targets the Next.js BFF health route (`/api/health`) using Node's built-in `fetch`, avoiding a dependency on `curl` inside the container. The `start_period` is set to 30 seconds to account for Next.js page compilation on first boot.
+
+<Warning>
+  Do not reduce `retries` or `start_period` below the values above in CI pipelines. The backend performs database migrations on startup; insufficient probe patience will cause dependent containers (e.g. the frontend) to be marked unhealthy before the API is ready.
+</Warning>
+
+## Environment Variables
+
+| Variable | Default | Description |
+|---|---|---|
+| `HEALTHCHECKS_RABBITMQ_ENABLED` | `false` | Set to `true` to register the RabbitMQ connectivity check. When `false`, RabbitMQ is excluded from all health responses. |

@@ -1,0 +1,184 @@
+---
+title: "Authenticate with the RLApp V2 Staff API"
+sidebarTitle: "Authentication"
+description: "Learn how to obtain and use JWT Bearer tokens to authenticate against the RLApp V2 Staff API endpoints."
+---
+
+The RLApp V2 Staff API uses JSON Web Tokens (JWT) for authentication. Every protected endpoint requires a valid Bearer token in the `Authorization` header. You obtain a token by posting staff credentials to the login endpoint, then include the returned `accessToken` in all subsequent requests until it expires.
+
+## Obtaining a Token
+
+Send a `POST` request to `/api/staff/auth/login` with the staff member's `identifier` and `password`. This is the only endpoint that does not require an existing token.
+
+**Endpoint:** `POST /api/staff/auth/login`  
+**Tag:** StaffAuth  
+**Operation ID:** `loginStaff`  
+**Auth:** Public — no token required
+
+<Note>
+  The `identifier` field is matched exclusively against the `username` field in the database. There is no email-based login fallback in the current implementation. Submitting an email address as the identifier will result in a `401` response.
+</Note>
+
+### Request Body
+
+<ParamField body="identifier" type="string" required>
+  The staff member's username. Must match the `username` field exactly (case-sensitive). Email addresses are not supported as an identifier.
+</ParamField>
+
+<ParamField body="password" type="string" required>
+  The staff member's plaintext password.
+</ParamField>
+
+### Example Request
+
+```bash
+curl -X POST https://localhost:7059/api/staff/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{
+    "identifier": "admin",
+    "password": "local-admin-pass"
+  }'
+```
+
+### Request Payload
+
+```json
+{
+  "identifier": "admin",
+  "password": "local-admin-pass"
+}
+```
+
+### Response — 200 OK (`AuthenticationResult`)
+
+```json
+{
+  "staffId": "staff-admin",
+  "username": "admin",
+  "email": "admin@clinic.local",
+  "role": "Supervisor",
+  "accessToken": "eyJhbGciOi...",
+  "tokenType": "Bearer",
+  "expiresInSeconds": 3600,
+  "authenticatedAt": "2026-03-19T14:00:00Z",
+  "correlationId": "CORR-login-001",
+  "capabilities": []
+}
+```
+
+<Note>
+  The `capabilities` array is always returned empty regardless of the staff member's role or configuration. Do not rely on this field for authorization decisions; use `role` instead.
+</Note>
+
+### Response Fields
+
+<ResponseField name="staffId" type="string">
+  The unique internal identifier for the authenticated staff member.
+</ResponseField>
+
+<ResponseField name="username" type="string">
+  The staff member's username as stored in the system.
+</ResponseField>
+
+<ResponseField name="email" type="string">
+  The staff member's registered email address.
+</ResponseField>
+
+<ResponseField name="role" type="string">
+  The staff member's assigned role (e.g., `Supervisor`, `Receptionist`, `Doctor`). Controls which endpoints the token can access.
+</ResponseField>
+
+<ResponseField name="accessToken" type="string">
+  The signed JWT Bearer token. Include this value in the `Authorization` header of all protected requests.
+</ResponseField>
+
+<ResponseField name="tokenType" type="string">
+  Always `"Bearer"`.
+</ResponseField>
+
+<ResponseField name="expiresInSeconds" type="integer">
+  Number of seconds from `authenticatedAt` before the token expires. Default is `3600` (one hour).
+</ResponseField>
+
+<ResponseField name="authenticatedAt" type="string (ISO 8601)">
+  UTC timestamp recording when the token was issued.
+</ResponseField>
+
+<ResponseField name="correlationId" type="string">
+  The correlation ID echoed back from the request, or a server-generated value if none was supplied.
+</ResponseField>
+
+<ResponseField name="capabilities" type="array">
+  Reserved for future use. Always an empty array in the current release.
+</ResponseField>
+
+---
+
+## Using the Token
+
+After a successful login, attach the `accessToken` to every subsequent request using the standard `Authorization` header:
+
+```bash
+Authorization: Bearer <accessToken>
+```
+
+### Full Example
+
+```bash
+curl -X POST https://localhost:7059/api/reception/register \
+  -H "Authorization: Bearer eyJhbGciOi..." \
+  -H "Content-Type: application/json" \
+  -H "X-Correlation-Id: 4e3f1a2b-0c5d-4e6f-9a1b-2c3d4e5f6a7b" \
+  -d '{
+    "queueId": "Q-2026-03-19-MAIN",
+    "patientId": "PAT-0045",
+    "patientName": "Ana Perez"
+  }'
+```
+
+### Common Headers
+
+In addition to `Authorization`, two optional headers are accepted on all endpoints:
+
+| Header | Type | Description |
+|---|---|---|
+| `X-Correlation-Id` | UUID | Traces a request through logs. Generated automatically if omitted. |
+| `X-Idempotency-Key` | UUID | Declared in the API spec. Not persisted or enforced in the current implementation. |
+
+---
+
+## Token Details
+
+Tokens issued by the RLApp V2 Staff API carry the following standard claims:
+
+| Claim | Value |
+|---|---|
+| Issuer (`iss`) | `RLApp` |
+| Audience (`aud`) | `RLApp.API` |
+| Clock skew tolerance | Zero — tokens are validated without any clock drift allowance |
+| Lifetime | Controlled by `expiresInSeconds` in the login response (default: `3600`) |
+
+Tokens are signed with a symmetric key configured in the server environment. There is no token refresh endpoint; once a token expires, re-authenticate using `/api/staff/auth/login`.
+
+---
+
+## Roles Overview
+
+The `role` claim embedded in the JWT determines which operations a staff member can perform. RLApp V2 defines three primary roles:
+
+| Role | Description |
+|---|---|
+| `Supervisor` | Full access to all endpoints including role management. |
+| `Receptionist` | Access to reception and waiting-room check-in operations. |
+| `Doctor` | Access to waiting-room call and claim-next operations. |
+
+For a full breakdown of role-based access policies and permission scopes, see the [Roles & Permissions](/concepts/roles-and-permissions) concepts page.
+
+---
+
+## Error Responses
+
+| HTTP Status | Schema | When it occurs |
+|---|---|---|
+| `400 Bad Request` | `ValidationProblemDetails` | Request body is missing required fields or fails validation rules. |
+| `401 Unauthorized` | `InlineCommandError` | The provided `identifier` or `password` is incorrect, or no token was supplied on a protected endpoint. |

@@ -1,0 +1,184 @@
+---
+title: "Cashier API: Payment Validation and Queue Flow"
+sidebarTitle: "Cashier"
+description: "Endpoints for calling the next patient at the cashier, validating payments, flagging pending balances, and marking absences in RLApp V2."
+---
+
+The cashier flow covers the payment stage of a patient's visit. Cashier stations use these endpoints to advance the queue, record payment outcomes, flag pending balances, and mark patients who did not respond when called. All endpoints require the `CashierOperations` permission, which is granted to both the **Cashier** and **Supervisor** roles.
+
+---
+
+## Call Next Patient
+
+<br />
+
+**`POST /api/cashier/call-next`**
+
+Advances the cashier queue and returns the identity of the next patient to be served. The `cashierStationId` field is required in the request body but is not used by the handler — the system resolves the next patient from the active queue regardless of station identity.
+
+<ParamField body="cashierStationId" type="string" required>
+  Identifier of the cashier station making the call. Accepted by the API but not consumed by the queue handler in the current implementation.
+</ParamField>
+
+**Response — 200 OK**
+
+<ResponseField name="patientId" type="string">
+  The identifier of the patient who was called, e.g. `PAT-0045`.
+</ResponseField>
+<ResponseField name="calledAt" type="string (ISO 8601)">
+  Timestamp at which the patient was called.
+</ResponseField>
+<ResponseField name="queuePosition" type="integer">
+  The position in the queue that was called (1-based).
+</ResponseField>
+
+<Note>
+  The response does **not** include `turnId` or `turnNumber`. Use the patient trajectory endpoints if you need turn-level detail.
+</Note>
+
+```bash
+curl -X POST http://localhost:5094/api/cashier/call-next \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -H "X-Correlation-Id: <uuid>" \
+  -d '{ "cashierStationId": "CASHIER-01" }'
+```
+
+```json
+{
+  "patientId": "PAT-0045",
+  "calledAt": "2026-03-19T14:15:00Z",
+  "queuePosition": 1
+}
+```
+
+---
+
+## Validate Payment
+
+<br />
+
+**`POST /api/cashier/validate-payment`**
+
+Records a successful payment for the current patient at the cashier. The queue flow advances using `queueId` and `patientId` — the `turnId` and `paymentReference` fields are required by the request schema but are not read by the handler.
+
+<ParamField body="turnId" type="string" required>
+  Turn identifier (e.g. `TURN-00045`). Required by the DTO schema but not used by the handler.
+</ParamField>
+<ParamField body="queueId" type="string" required>
+  The active queue identifier (e.g. `Q-2026-03-19-MAIN`). Used by the handler to locate the patient's position.
+</ParamField>
+<ParamField body="patientId" type="string" required>
+  The patient identifier (e.g. `PAT-0045`). Used alongside `queueId` to drive the state transition.
+</ParamField>
+<ParamField body="paymentReference" type="string" required>
+  External payment reference (e.g. `PAY-20260319-0001`). Required by the DTO schema but not consumed by the handler.
+</ParamField>
+<ParamField body="validatedAmount" type="number" required>
+  The amount that was validated, in the local currency unit (e.g. `85.50`).
+</ParamField>
+
+<Warning>
+  `turnId` and `paymentReference` are declared required in the request schema and must be supplied to pass validation, but the cashier flow handler operates exclusively on `queueId` + `patientId`. Ensure those two fields are correct.
+</Warning>
+
+**Response — 200 OK** — `CommandResult`
+
+```bash
+curl -X POST http://localhost:5094/api/cashier/validate-payment \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -H "X-Correlation-Id: <uuid>" \
+  -d '{
+    "turnId": "TURN-00045",
+    "queueId": "Q-2026-03-19-MAIN",
+    "patientId": "PAT-0045",
+    "paymentReference": "PAY-20260319-0001",
+    "validatedAmount": 85.50
+  }'
+```
+
+```json
+{
+  "success": true,
+  "message": "Operation completed",
+  "correlationId": "CORR-...",
+  "executedAt": "2026-03-19T14:00:00Z"
+}
+```
+
+---
+
+## Mark Payment Pending
+
+<br />
+
+**`POST /api/cashier/mark-payment-pending`**
+
+Flags the current patient's payment status as pending, indicating that full payment has not yet been collected. The patient trajectory is updated without advancing to the next stage.
+
+**Response — 200 OK** — `CommandResult`
+
+```bash
+curl -X POST http://localhost:5094/api/cashier/mark-payment-pending \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -H "X-Correlation-Id: <uuid>" \
+  -d '{}'
+```
+
+```json
+{
+  "success": true,
+  "message": "Operation completed",
+  "correlationId": "CORR-...",
+  "executedAt": "2026-03-19T14:00:00Z"
+}
+```
+
+---
+
+## Mark Patient Absent
+
+<br />
+
+**`POST /api/cashier/mark-absent`**
+
+Records that the called patient did not appear at the cashier station. The handler internally injects `ROOM-CASHIER` as the location identifier — this value does not need to be supplied in the request.
+
+<Note>
+  The absence location is always recorded as `ROOM-CASHIER` regardless of any location data in the request. This is injected by the handler at processing time.
+</Note>
+
+**Response — 200 OK** — `CommandResult`
+
+```bash
+curl -X POST http://localhost:5094/api/cashier/mark-absent \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -H "X-Correlation-Id: <uuid>" \
+  -d '{}'
+```
+
+```json
+{
+  "success": true,
+  "message": "Operation completed",
+  "correlationId": "CORR-...",
+  "executedAt": "2026-03-19T14:00:00Z"
+}
+```
+
+---
+
+## Error Responses
+
+All cashier endpoints share the following error response behavior.
+
+| Status | Meaning |
+|--------|---------|
+| `400 Bad Request` | The request body failed schema validation. Check that all required fields are present. |
+| `401 Unauthorized` | No valid `Authorization` header was provided. |
+| `403 Forbidden` | The authenticated user does not have the `CashierOperations` permission (requires Cashier or Supervisor role). |
+| `409 Conflict` | A conflicting state transition was attempted (e.g. calling next when no patients are in queue). |
+| `500 Internal Server Error` | An unexpected error occurred. Use the `correlationId` from the response or the `X-Correlation-Id` request header to trace the issue. |

@@ -1,0 +1,239 @@
+---
+title: "Waiting Room API: Queue Management and Patient Calls"
+sidebarTitle: "Waiting Room"
+description: "Manage the RLApp V2 waiting room: check patients in, call them to consultation, and claim the next patient in the queue."
+---
+
+The Waiting Room API governs the active stages of a patient's journey after they have been registered at reception. It provides three operations: checking a patient in (which opens a `PatientTrajectory`), calling a specific patient to a consultation room, and claiming the next patient in line. Reception staff and doctors use different subsets of these endpoints depending on their role.
+
+---
+
+## Check In Patient
+
+Formally admits a registered patient into the waiting room and opens a `PatientTrajectory` to begin tracking their progress through the consultation flow. Must be called after a successful registration via `POST /api/reception/register`.
+
+**Endpoint:** `POST /api/waiting-room/check-in`  
+**Tag:** WaitingRoom  
+**Operation ID:** `checkInPatient`  
+**Auth:** ReceptionOperations — requires `Receptionist` or `Supervisor` role
+
+### Request Body
+
+<ParamField body="queueId" type="string" required>
+  The identifier of the active queue the patient belongs to (e.g., `"Q-2026-03-19-MAIN"`).
+</ParamField>
+
+<ParamField body="appointmentReference" type="string" required>
+  The appointment reference associated with this visit (e.g., `"APT-20260319-0045"`).
+</ParamField>
+
+<ParamField body="patientId" type="string" required>
+  The unique identifier of the patient being checked in (e.g., `"PAT-0045"`). Must match the `patientId` used during registration.
+</ParamField>
+
+<ParamField body="patientName" type="string" required>
+  The patient's display name (e.g., `"Ana Perez"`).
+</ParamField>
+
+<ParamField body="consultationType" type="string" required>
+  The type of consultation the patient is attending (e.g., `"GeneralMedicine"`).
+</ParamField>
+
+<ParamField body="priority" type="string">
+  The priority level for this patient's turn (e.g., `"Standard"`, `"Urgent"`).
+</ParamField>
+
+### Example Request
+
+```bash
+curl -X POST https://localhost:7059/api/waiting-room/check-in \
+  -H "Authorization: Bearer eyJhbGciOi..." \
+  -H "Content-Type: application/json" \
+  -H "X-Correlation-Id: 1a2b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d" \
+  -d '{
+    "queueId": "Q-2026-03-19-MAIN",
+    "appointmentReference": "APT-20260319-0045",
+    "patientId": "PAT-0045",
+    "patientName": "Ana Perez",
+    "consultationType": "GeneralMedicine",
+    "priority": "Standard"
+  }'
+```
+
+### Request Payload
+
+```json
+{
+  "queueId": "Q-2026-03-19-MAIN",
+  "appointmentReference": "APT-20260319-0045",
+  "patientId": "PAT-0045",
+  "patientName": "Ana Perez",
+  "consultationType": "GeneralMedicine",
+  "priority": "Standard"
+}
+```
+
+### Response — 200 OK (`CommandResult`)
+
+```json
+{
+  "success": true,
+  "message": "Patient checked in successfully",
+  "correlationId": "CORR-...",
+  "executedAt": "2026-03-19T14:00:00Z"
+}
+```
+
+<ResponseField name="success" type="boolean">
+  `true` when the patient was successfully checked in and a `PatientTrajectory` was opened.
+</ResponseField>
+
+<ResponseField name="message" type="string">
+  A human-readable confirmation of the check-in result.
+</ResponseField>
+
+<ResponseField name="correlationId" type="string">
+  The correlation ID for this request.
+</ResponseField>
+
+<ResponseField name="executedAt" type="string (ISO 8601)">
+  UTC timestamp indicating when the check-in command was executed.
+</ResponseField>
+
+---
+
+## Call Patient to Consultation
+
+Signals that a specific patient should proceed to a consultation room. This endpoint is used by doctors or supervisors to summon a patient who is already checked in and waiting.
+
+**Endpoint:** `POST /api/waiting-room/call-patient`  
+**Tag:** WaitingRoom  
+**Operation ID:** `callPatientToConsultation`  
+**Auth:** DoctorOperations — requires `Doctor` or `Supervisor` role
+
+<Warning>
+  Unlike all other mutation endpoints in this API, `queueId` is supplied as a **query string parameter**, not in the request body. Ensure you append `?queueId=<value>` to the URL. The request body carries `patientId` and related fields. Additionally, any `turnId` value included in the request body is accepted by the schema but not used by the handler.
+</Warning>
+
+### Query Parameters
+
+<ParamField query="queueId" type="string" required>
+  The identifier of the queue in which the patient is waiting (e.g., `"Q-2026-03-19-MAIN"`).
+</ParamField>
+
+### Request Body
+
+<ParamField body="patientId" type="string" required>
+  The unique identifier of the patient to be called (e.g., `"PAT-0045"`).
+</ParamField>
+
+<ParamField body="turnId" type="string">
+  An optional turn identifier. Accepted by the schema but not read or processed by the current handler implementation.
+</ParamField>
+
+### Example Request
+
+```bash
+curl -X POST "https://localhost:7059/api/waiting-room/call-patient?queueId=Q-2026-03-19-MAIN" \
+  -H "Authorization: Bearer eyJhbGciOi..." \
+  -H "Content-Type: application/json" \
+  -H "X-Correlation-Id: 2b3c4d5e-6f7a-8b9c-0d1e-2f3a4b5c6d7e" \
+  -d '{
+    "patientId": "PAT-0045"
+  }'
+```
+
+### Request Payload
+
+```json
+{
+  "patientId": "PAT-0045"
+}
+```
+
+### Response — 200 OK (`CommandResult`)
+
+```json
+{
+  "success": true,
+  "message": "Patient called successfully",
+  "correlationId": "CORR-...",
+  "executedAt": "2026-03-19T14:00:00Z"
+}
+```
+
+<ResponseField name="success" type="boolean">
+  `true` when the call was dispatched successfully.
+</ResponseField>
+
+<ResponseField name="message" type="string">
+  A human-readable confirmation.
+</ResponseField>
+
+<ResponseField name="correlationId" type="string">
+  The correlation ID for this request.
+</ResponseField>
+
+<ResponseField name="executedAt" type="string (ISO 8601)">
+  UTC timestamp indicating when the call command was executed.
+</ResponseField>
+
+---
+
+## Claim Next Patient
+
+Allows a doctor to claim the next available patient from the queue, assigning them to a consultation room. This is used in high-throughput workflows where the doctor does not target a specific patient but instead takes whoever is next in line.
+
+**Endpoint:** `POST /api/waiting-room/claim-next`  
+**Tag:** WaitingRoom  
+**Operation ID:** `claimNextPatient`  
+**Auth:** DoctorOperations — requires `Doctor` or `Supervisor` role
+
+### Example Request
+
+```bash
+curl -X POST https://localhost:7059/api/waiting-room/claim-next \
+  -H "Authorization: Bearer eyJhbGciOi..." \
+  -H "Content-Type: application/json" \
+  -H "X-Correlation-Id: 3c4d5e6f-7a8b-9c0d-1e2f-3a4b5c6d7e8f"
+```
+
+This endpoint takes no request body.
+
+### Response — 200 OK (`ClaimedPatientResult`)
+
+Note that the response does not include `turnId`, `turnNumber`, or `claimStatus`. Use `patientId` and `roomId` to identify and route the claimed patient.
+
+```json
+{
+  "patientId": "PAT-0045",
+  "roomId": "ROOM-01",
+  "claimedAt": "2026-03-19T14:18:00Z"
+}
+```
+
+<ResponseField name="patientId" type="string">
+  The unique identifier of the patient who was claimed from the queue.
+</ResponseField>
+
+<ResponseField name="roomId" type="string">
+  The identifier of the consultation room the patient has been assigned to.
+</ResponseField>
+
+<ResponseField name="claimedAt" type="string (ISO 8601)">
+  UTC timestamp indicating when the patient was claimed from the queue.
+</ResponseField>
+
+---
+
+## Error Responses
+
+The following error codes may be returned by any endpoint in this group:
+
+| HTTP Status | When it occurs |
+|---|---|
+| `400 Bad Request` | Required fields are missing or the payload fails schema validation. |
+| `401 Unauthorized` | No `Authorization` header was supplied or the token is expired/invalid. |
+| `403 Forbidden` | The authenticated staff member does not hold the required role for the endpoint. |
+| `404 Not Found` | The specified queue, patient, or turn record could not be found (applies to `claim-next` when the queue is empty). |
+| `409 Conflict` | A conflicting state exists — for example, the patient has already been claimed, or a trajectory is already open. |

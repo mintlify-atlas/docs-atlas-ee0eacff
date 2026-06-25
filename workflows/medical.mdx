@@ -1,0 +1,161 @@
+---
+title: "Medical Workflow: Consultations and Room Management"
+sidebarTitle: "Medical"
+description: "Reference for doctors and supervisors managing consulting rooms, finishing consultations, and closing patient trajectories in RLApp V2."
+---
+
+The medical workflow covers everything that happens inside the consulting room. Supervisors control which rooms are active on any given day, while doctors use the `/medical` frontend page to finish consultations or record patient absences. Finishing a consultation is the final step of a patient's trajectory — it transitions the record to the **TrayectoriaFinalizada** state and closes the visit.
+
+## Consulting Room Management
+
+Room activation and deactivation are restricted to the **Supervisor** role. A room must be active before doctors can be assigned patients in it.
+
+### Activate a Consulting Room
+
+**Endpoint:** `POST /api/medical/consulting-room/activate`
+
+**Required role:** Supervisor
+
+```bash
+curl -X POST https://your-clinic.local/api/medical/consulting-room/activate \
+  -H "Authorization: Bearer eyJhbGciOi..." \
+  -H "Content-Type: application/json" \
+  -d '{
+    "roomId": "ROOM-01",
+    "assignedDoctorId": "DOCTOR-007"
+  }'
+```
+
+**Successful response (`200 OK`):**
+
+```json
+{
+  "success": true,
+  "message": "Operation completed successfully",
+  "correlationId": "CORR-...",
+  "executedAt": "2026-03-19T08:00:00Z"
+}
+```
+
+### Deactivate a Consulting Room
+
+**Endpoint:** `POST /api/medical/consulting-room/deactivate`
+
+**Required role:** Supervisor
+
+```bash
+curl -X POST https://your-clinic.local/api/medical/consulting-room/deactivate \
+  -H "Authorization: Bearer eyJhbGciOi..." \
+  -H "Content-Type: application/json" \
+  -d '{
+    "roomId": "ROOM-01"
+  }'
+```
+
+**Successful response (`200 OK`):**
+
+```json
+{
+  "success": true,
+  "message": "Operation completed successfully",
+  "correlationId": "CORR-...",
+  "executedAt": "2026-03-19T18:00:00Z"
+}
+```
+
+<Warning>
+  If you attempt to deactivate a room that does **not exist**, the API returns **`400 Bad Request`** rather than `404 Not Found`. This is a known inconsistency in the current implementation. Validate the `roomId` before calling deactivate to avoid misleading error messages.
+</Warning>
+
+## Consultation Flow
+
+Once a patient has been claimed into a consulting room (see the [Waiting Room workflow](/workflows/waiting-room)), the doctor records the outcome using one of two endpoints.
+
+### Finish Consultation
+
+Use this endpoint when the consultation is complete. This is the **terminal action** for a patient's trajectory — it transitions the PatientTrajectory to the `TrayectoriaFinalizada` state, closing the visit record.
+
+**Endpoint:** `POST /api/medical/finish-consultation`
+
+**Required role:** Doctor or Supervisor
+
+```bash
+curl -X POST https://your-clinic.local/api/medical/finish-consultation \
+  -H "Authorization: Bearer eyJhbGciOi..." \
+  -H "Content-Type: application/json" \
+  -d '{
+    "turnId": "TURN-00045",
+    "patientId": "PAT-0045",
+    "roomId": "ROOM-01",
+    "outcome": "Completed"
+  }'
+```
+
+**Request body fields:**
+
+| Field | Type | Description |
+|---|---|---|
+| `turnId` | string | Turn identifier |
+| `patientId` | string | Patient being discharged |
+| `roomId` | string | Consulting room where the visit took place |
+| `outcome` | string | Consultation outcome descriptor |
+
+**Successful response (`200 OK`):**
+
+```json
+{
+  "success": true,
+  "message": "Operation completed successfully",
+  "correlationId": "CORR-...",
+  "executedAt": "2026-03-19T15:30:00Z"
+}
+```
+
+<Note>
+  The `turnId` and `outcome` fields are declared as required in the DTO and must be included to pass validation, but the command handler **does not use them**. The trajectory is resolved and closed using `patientId` and `roomId` only. This behaviour may change in a future release.
+</Note>
+
+<Tip>
+  After a successful `finish-consultation` call, the PatientTrajectory cannot be reopened. If a patient needs to return, they must go through the full reception → check-in flow again to create a new trajectory.
+</Tip>
+
+### Mark Patient Absent at Consultation
+
+Use this endpoint when a patient was called to the consulting room but did not arrive.
+
+**Endpoint:** `POST /api/medical/mark-absent`
+
+**Required role:** Doctor or Supervisor
+
+```bash
+curl -X POST https://your-clinic.local/api/medical/mark-absent \
+  -H "Authorization: Bearer eyJhbGciOi..." \
+  -H "Content-Type: application/json" \
+  -d '{
+    "patientId": "PAT-0045",
+    "roomId": "ROOM-01"
+  }'
+```
+
+**Successful response (`200 OK`):**
+
+```json
+{
+  "success": true,
+  "message": "Operation completed successfully",
+  "correlationId": "CORR-...",
+  "executedAt": "2026-03-19T15:10:00Z"
+}
+```
+
+## Error Reference
+
+| Status | Meaning |
+|---|---|
+| `400 Bad Request` | Validation error, or attempting to deactivate a non-existent room |
+| `401 Unauthorized` | Missing or expired Bearer token |
+| `403 Forbidden` | Insufficient role — room management requires Supervisor; consultation operations require Doctor or Supervisor |
+| `404 Not Found` | Patient trajectory or queue not found |
+| `409 Conflict` | Concurrency conflict on the patient trajectory |
+| `422 Unprocessable Entity` | Invalid domain state transition — e.g. finishing a consultation that has not started |
+| `503 Service Unavailable` | The service is temporarily unavailable |

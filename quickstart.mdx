@@ -1,80 +1,203 @@
 ---
-title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+title: "Get started with RLApp V2 in minutes"
+sidebarTitle: "Quickstart"
+description: "Deploy RLApp V2 using Docker Compose with PostgreSQL, RabbitMQ, and a Next.js frontend. Get your first login token in under 10 minutes."
 ---
 
-## Get started in three steps
+RLApp V2 ships as a fully containerized application. Docker Compose orchestrates all four services — PostgreSQL, RabbitMQ, the ASP.NET Core backend, and the Next.js frontend — with built-in health checks and automatic database migrations on startup.
 
-Get your documentation site running locally and make your first customization.
+## Prerequisites
 
-### Step 1: Set up your local environment
+- [Docker](https://docs.docker.com/get-docker/) 24+
+- [Docker Compose](https://docs.docker.com/compose/) v2.20+
+- Git
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+<Steps>
+  <Step title="Clone the repository and create your environment file">
+    Clone the repository and copy the example environment file:
 
-### Step 2: Deploy your changes
+    ```bash
+    git clone https://github.com/leopcaraballo/RLApp-V2.git
+    cd RLApp-V2
+    cp .env.example .env
+    ```
+  </Step>
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+  <Step title="Configure your .env file">
+    Open `.env` and set the required secrets before starting the stack:
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+    ```bash .env
+    COMPOSE_PROJECT_NAME=rlapp
+    COMPOSE_PROFILES=backend,frontend
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+    # PostgreSQL
+    POSTGRES_DB=rlappdb
+    POSTGRES_USER=postgres
+    POSTGRES_PASSWORD=replace-with-a-strong-password
+    POSTGRES_PORT=5432
 
-### Step 3: Go live
+    # RabbitMQ
+    RABBITMQ_USER=guest
+    RABBITMQ_PASSWORD=guest
+    RABBITMQ_PORT=5672
+    RABBITMQ_MANAGEMENT_PORT=15672
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+    # Service ports
+    BACKEND_PORT=5094
+    FRONTEND_PORT=3000
 
-## Next steps
+    # Runtime
+    ASPNETCORE_ENVIRONMENT=Production
+    NODE_ENV=production
 
-Now that you have your docs running, explore these key features:
+    # Secrets — replace both with long random strings
+    JWT_SECRET=replace-with-a-long-random-jwt-secret
+    FRONTEND_SESSION_SECRET=replace-with-a-long-random-session-secret
 
-<CardGroup cols={2}>
+    # Internal URLs (used by Docker networking)
+    BACKEND_API_BASE_URL=http://backend:8080
+    NEXT_PUBLIC_APP_URL=http://localhost:3000
 
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
+    # Messaging
+    MESSAGING_TRANSPORT=RabbitMQ
+    MESSAGING_ENABLED=true
+    HEALTHCHECKS_RABBITMQ_ENABLED=true
+    APPLY_MIGRATIONS_ON_STARTUP=true
+    ```
 
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
+    <Warning>
+      Replace `JWT_SECRET` and `FRONTEND_SESSION_SECRET` with cryptographically random values before deploying to any shared or production environment. Leaving them at the example defaults is a security risk.
+    </Warning>
+  </Step>
 
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
+  <Step title="Start all services with Docker Compose">
+    Launch the full stack (PostgreSQL + RabbitMQ + backend + frontend):
 
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
+    ```bash
+    docker compose --profile backend --profile frontend up --build
+    ```
 
-</CardGroup>
+    Docker Compose will:
+    1. Build the backend and frontend images
+    2. Start PostgreSQL and RabbitMQ (with health checks)
+    3. Apply pending EF Core migrations automatically
+    4. Seed initial development users
+    5. Start the frontend once the backend is healthy
+
+    | Service | Internal port | External port |
+    |---|---|---|
+    | PostgreSQL | 5432 | 5432 |
+    | RabbitMQ (AMQP) | 5672 | 5672 |
+    | RabbitMQ Management UI | 15672 | 15672 |
+    | Backend API | 8080 | 5094 |
+    | Frontend | 3000 | 3000 |
+
+    <Tip>
+      To start only the backend and its dependencies (without the Next.js frontend), run:
+      ```bash
+      docker compose --profile backend up --build
+      ```
+    </Tip>
+  </Step>
+
+  <Step title="Verify all services are healthy">
+    Once the stack is running, confirm the backend is healthy:
+
+    ```bash
+    curl http://localhost:5094/health
+    ```
+
+    Expected response:
+
+    ```json
+    {
+      "status": "Healthy",
+      "details": [
+        { "key": "npgsql", "status": "Healthy", "description": null },
+        { "key": "rabbitmq", "status": "Healthy", "description": null },
+        { "key": "Self", "status": "Healthy", "description": null }
+      ]
+    }
+    ```
+
+    | URL | Description |
+    |---|---|
+    | http://localhost:3000 | Next.js frontend |
+    | http://localhost:5094 | Backend REST API |
+    | http://localhost:5094/health | Backend health status |
+    | http://localhost:15672 | RabbitMQ Management UI |
+
+    <Note>
+      The RabbitMQ Management UI uses the credentials from `RABBITMQ_USER` / `RABBITMQ_PASSWORD` (default: `guest` / `guest`).
+    </Note>
+  </Step>
+
+  <Step title="Log in and obtain a JWT token">
+    The stack seeds two default staff users on first startup:
+
+    | Username | Role |
+    |---|---|
+    | `superadmin` | Supervisor |
+    | `support` | Support |
+
+    Open the frontend at **http://localhost:3000/login** to log in through the UI, or call the API directly:
+
+    ```bash
+    curl -X POST http://localhost:5094/api/staff/auth/login \
+      -H "Content-Type: application/json" \
+      -d '{"identifier": "superadmin", "password": "<seeded-password>"}'
+    ```
+
+    Successful response:
+
+    ```json
+    {
+      "staffId": "staff-superadmin",
+      "username": "superadmin",
+      "role": "Supervisor",
+      "accessToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+      "tokenType": "Bearer",
+      "expiresInSeconds": 3600
+    }
+    ```
+
+    Use the `accessToken` in subsequent requests:
+
+    ```bash
+    curl -H "Authorization: Bearer eyJhbGciOi..." \
+      http://localhost:5094/api/patient-trajectories?patientId=PAT-0001
+    ```
+
+    The frontend pages available after login:
+
+    | Path | Description |
+    |---|---|
+    | `/reception` | Register and check in patients |
+    | `/waiting-room` | Real-time waiting room display |
+    | `/cashier` | Payment validation and queue flow |
+    | `/medical` | Consultation management |
+    | `/trajectory` | Patient trajectory discovery |
+    | `/staff` | Staff user management |
+  </Step>
+</Steps>
+
+## Running Without Docker
+
+To run the backend directly with the .NET CLI (requires .NET SDK and running PostgreSQL/RabbitMQ):
+
+```bash
+cd apps/backend
+dotnet build RLApp.slnx
+dotnet run --project src/RLApp.Api/RLApp.Api.csproj
+```
+
+Run the test suite:
+
+```bash
+cd apps/backend
+dotnet test RLApp.slnx
+```
 
 <Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
+  When running outside Docker, set the connection strings and RabbitMQ host in `appsettings.Development.json` or via environment variables to point to your local services.
 </Note>

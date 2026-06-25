@@ -1,0 +1,206 @@
+---
+title: Patient Trajectory
+sidebarTitle: Patient Trajectory
+description: Understand how RLApp V2 tracks a patient's complete clinical journey using Event Sourcing, state machines, and immutable audit trails.
+---
+
+A **Patient Trajectory** (`PatientTrajectory`) is the core aggregate root in RLApp V2. It represents the complete, ordered journey of a patient through the clinic — from the moment they check in at reception through to the end of their consultation or cancellation. Every state change is captured as an immutable domain event, making the trajectory a full, auditable record of care.
+
+## State Machine
+
+A trajectory progresses through a fixed sequence of stages. Transitions are always forward — no stage can be revisited, and no state can be set directly without a corresponding domain event.
+
+| Stage | Meaning |
+|---|---|
+| *(start)* | Trajectory not yet opened |
+| `Recepcion` | Patient has checked in at reception |
+| `Caja` | Patient's payment has been validated at the cashier |
+| `LlamadoConsulta` | Patient has been called to the consulting room |
+| `EnConsulta` | Patient is actively in consultation with the doctor |
+| `TrayectoriaFinalizada` | Consultation completed — trajectory closed successfully |
+| `TrayectoriaCancelada` | Trajectory cancelled at any point before completion |
+
+The allowed flow is:
+
+```
+(start) → Recepcion → Caja → LlamadoConsulta → EnConsulta → TrayectoriaFinalizada
+                                                           ↘ TrayectoriaCancelada (any stage)
+```
+
+## Event Sourcing
+
+RLApp V2 uses **Event Sourcing** to manage trajectory state. Rather than storing a single mutable record, every change to a trajectory is stored as an ordered, immutable event in the `event_store` table. The current state is always derived by replaying those events.
+
+### Events That Drive State Transitions
+
+<Steps>
+  <Step title="PatientCheckedIn">
+    Patient arrives at the clinic and is registered at reception. Opens the trajectory and sets the stage to **Recepcion**.
+  </Step>
+  <Step title="PatientPaymentValidated">
+    The cashier confirms payment. Advances the trajectory to **Caja**.
+  </Step>
+  <Step title="PatientCalled">
+    The doctor or nurse calls the patient from the waiting room. Advances to **LlamadoConsulta**.
+  </Step>
+  <Step title="PatientClaimedForAttention">
+    The doctor claims the patient and the consultation begins. Advances to **EnConsulta**.
+  </Step>
+  <Step title="PatientAttentionCompleted">
+    The consultation ends. Closes the trajectory with the terminal state **TrayectoriaFinalizada**.
+  </Step>
+  <Step title="Cancellation">
+    Can occur at any non-terminal stage. Sets the trajectory to **TrayectoriaCancelada**.
+  </Step>
+</Steps>
+
+### Replay and Optimistic Concurrency
+
+When the system needs to evaluate a trajectory's current state, it calls `PatientTrajectory.Replay()`, which rebuilds the full state object from the stored event history using a switch-based pattern matching strategy. This means the aggregate is always consistent with its event log.
+
+To prevent race conditions when two operations attempt to modify the same trajectory simultaneously, the event store enforces an **optimistic concurrency** constraint:
+
+```sql
+UNIQUE (AggregateId, SequenceNumber)
+```
+
+Any attempt to write a duplicate sequence number for the same aggregate will fail, allowing the application to detect and handle conflicts safely.
+
+<Note>
+  The `DomainEvent.SchemaVersion` field allows the system to handle schema evolution. Older event shapes can be deserialized and upcasted to the current version before replay, ensuring backward compatibility as the domain model evolves.
+</Note>
+
+### Trajectory Events Published to Messaging
+
+In addition to being persisted in the event store, trajectory changes are broadcast as integration events to the message bus, enabling downstream consumers (dashboards, notifications, projections) to react in real time.
+
+| Event | When It Is Published |
+|---|---|
+| `PatientTrajectoryOpened` | A new trajectory is created |
+| `PatientTrajectoryStageRecorded` | Any stage transition occurs |
+| `PatientTrajectoryCompleted` | Trajectory reaches `TrayectoriaFinalizada` |
+| `PatientTrajectoryCancelled` | Trajectory reaches `TrayectoriaCancelada` |
+| `PatientTrajectoryRebuilt` | A rebuild operation completes successfully |
+
+## Trajectory IDs
+
+Each trajectory is assigned a structured, human-readable identifier at creation time. The format encodes the queue, date, clinic area, patient reference, and creation timestamp.
+
+**Format:**
+
+```
+TRJ-{QueueId}-{YYYY}-{MM}-{DD}-{Area}-PAT-{Number}-{Timestamp}
+```
+
+**Example:**
+
+```
+TRJ-Q-2026-03-19-MAIN-PAT-0045-20260401091000000
+```
+
+| Segment | Value in Example | Meaning |
+|---|---|---|
+| `TRJ` | `TRJ` | Fixed prefix for all trajectory IDs |
+| Queue ID | `Q-2026-03-19-MAIN` | The queue this trajectory belongs to |
+| Patient number | `PAT-0045` | Patient's turn number within the queue |
+| Timestamp | `20260401091000000` | Creation instant (`YYYYMMDDHHmmssSSS`) |
+
+## Reading Trajectory State
+
+To retrieve the current state of a trajectory, use the read endpoint. The response is served from the `patient_trajectory_views` read model projection and does not require a full event replay on each request.
+
+```http
+GET /api/patient-trajectories/{trajectoryId}
+```
+
+**Example request:**
+
+```http
+GET /api/patient-trajectories/TRJ-Q-2026-03-19-MAIN-PAT-0045-20260401091000000
+Authorization: Bearer <token>
+```
+
+To list all trajectories (with optional filters), use:
+
+```http
+GET /api/patient-trajectories
+Authorization: Bearer <token>
+```
+
+<Info>
+  Both endpoints require the **Support** or **Supervisor** role. See [Roles & Permissions](/concepts/roles-and-permissions) for details.
+</Info>
+
+## Projections and Read Models
+
+Because the write model is event-sourced, RLApp V2 maintains dedicated **read model projections** that are updated asynchronously as events are processed. These projections power the UI and API query endpoints without burdening the event store.
+
+<CardGroup cols={3}>
+  <Card title="patient_trajectory_views" icon="user-clock">
+    Stores the current resolved state for every trajectory. Used by the trajectory query endpoints.
+  </Card>
+  <Card title="waiting_room_monitor_views" icon="display">
+    Powers the public-facing waiting room display screen. Updated on every stage transition.
+  </Card>
+  <Card title="operations_dashboard_views" icon="chart-bar">
+    Provides supervisors and operations staff with an aggregated view of queue status and throughput.
+  </Card>
+</CardGroup>
+
+## Trajectory Rebuild
+
+If a projection falls out of sync — due to a deployment issue, a missed message, or a manual data correction — you can trigger a full rebuild. The rebuild endpoint replays all stored events from scratch and rehydrates every projection to a consistent state.
+
+```http
+POST /api/patient-trajectories/rebuild
+Authorization: Bearer <token>
+```
+
+<Tabs>
+  <Tab title="Full Rebuild">
+    Replays all events and materializes updated projections immediately.
+
+    ```json
+    {}
+    ```
+  </Tab>
+  <Tab title="Dry Run">
+    Validates the scope and integrity of the rebuild without writing any changes to the projection tables. Use this to safely check before committing.
+
+    ```json
+    {
+      "dryRun": true
+    }
+    ```
+  </Tab>
+</Tabs>
+
+<Warning>
+  The rebuild endpoint is restricted to the **Support** role only. A full rebuild can be resource-intensive on large datasets — prefer `dryRun: true` first to validate scope.
+</Warning>
+
+After a successful rebuild, the system publishes a `PatientTrajectoryRebuilt` integration event so downstream consumers can react accordingly.
+
+## Business Rules
+
+The following invariants are enforced by the domain model and cannot be bypassed through any API call.
+
+<Accordion title="One active trajectory per patient">
+  A patient may have at most **one active trajectory** at any given time. Attempting to open a new trajectory for a patient who already has one in progress will be rejected. The previous trajectory must be completed or cancelled first.
+</Accordion>
+
+<Accordion title="No duplicate active trajectories">
+  The system checks for existing open trajectories before creating a new one. Duplicate active trajectories for the same patient are not permitted under any circumstances.
+</Accordion>
+
+<Accordion title="Sequential state transitions only">
+  Each transition must originate from the correct preceding state. For example, `PatientCalled` can only be applied when the trajectory is in `Caja`. Applying an event out of order raises a domain exception.
+</Accordion>
+
+<Accordion title="Immutable, append-only history">
+  Every event is stored with a **timestamp**, the **actor ID** who triggered it, and a unique **event ID**. Events are never updated or deleted. The trajectory is the single source of truth for everything that happened to a patient during their visit.
+</Accordion>
+
+<Accordion title="No retroactive changes">
+  Past events cannot be altered. Corrections are modelled as new compensating events rather than mutations of existing history.
+</Accordion>

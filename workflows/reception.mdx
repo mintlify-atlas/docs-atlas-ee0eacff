@@ -1,0 +1,152 @@
+---
+title: "Reception Workflow: Registering and Checking In Patients"
+sidebarTitle: "Reception"
+description: "Step-by-step guide for receptionists to register arriving patients and check them into the active waiting room queue using the RLApp V2 API."
+---
+
+The reception workflow is the entry point of the patient journey in RLApp V2. Receptionists and Supervisors use the `/reception` frontend page to register arriving patients against an active queue and then check them into the waiting room, which opens a tracked **PatientTrajectory** for that visit.
+
+<Steps>
+
+  <Step title="Authenticate as Reception Staff">
+    All staff endpoints require a JWT Bearer token. Send your credentials to obtain one before making any other requests.
+
+    ```bash
+    curl -X POST https://your-clinic.local/api/staff/auth/login \
+      -H "Content-Type: application/json" \
+      -d '{
+        "identifier": "admin",
+        "password": "local-admin-pass"
+      }'
+    ```
+
+    ```json
+    {
+      "staffId": "staff-admin",
+      "username": "admin",
+      "email": "admin@clinic.local",
+      "role": "Supervisor",
+      "accessToken": "eyJhbGciOi...",
+      "tokenType": "Bearer",
+      "expiresInSeconds": 3600,
+      "authenticatedAt": "2026-03-19T14:00:00Z",
+      "correlationId": "CORR-login-001",
+      "capabilities": []
+    }
+    ```
+
+    Store the `accessToken` value and include it as `Authorization: Bearer <token>` in every subsequent request. Tokens expire after 3600 seconds (1 hour).
+
+    <Note>
+      The `X-Correlation-Id` header is optional — the server generates one automatically if you omit it. `X-Idempotency-Key` is declared as required in the API specification but is **not enforced** in the current implementation.
+    </Note>
+  </Step>
+
+  <Step title="Register the Patient">
+    Register the patient against the active queue. This step records the patient's arrival and associates them with a queue slot.
+
+    **Endpoint:** `POST /api/reception/register`
+
+    **Required role:** Receptionist or Supervisor
+
+    ```bash
+    curl -X POST https://your-clinic.local/api/reception/register \
+      -H "Authorization: Bearer eyJhbGciOi..." \
+      -H "Content-Type: application/json" \
+      -H "X-Correlation-Id: 550e8400-e29b-41d4-a716-446655440000" \
+      -d '{
+        "queueId": "Q-2026-03-19-MAIN",
+        "patientId": "PAT-0045",
+        "patientName": "Ana Perez",
+        "appointmentReference": "APT-20260319-0045",
+        "priority": "Standard",
+        "notes": "Primera vez en el día"
+      }'
+    ```
+
+    **Request body fields:**
+
+    | Field | Type | Description |
+    |---|---|---|
+    | `queueId` | string | The active queue to register the patient against |
+    | `patientId` | string | Unique patient identifier |
+    | `patientName` | string | Full name of the patient |
+    | `appointmentReference` | string | Reference to a pre-booked appointment |
+    | `priority` | string | e.g. `Standard`, `Urgent` |
+    | `notes` | string | Free-text notes for staff |
+
+    **Successful response (`200 OK`):**
+
+    ```json
+    {
+      "success": true,
+      "message": "Operation completed successfully",
+      "correlationId": "CORR-...",
+      "executedAt": "2026-03-19T14:00:00Z"
+    }
+    ```
+
+    <Warning>
+      The fields `appointmentReference`, `priority`, and `notes` are accepted and validated by the API but are **not currently used by the command handler**. They will not affect queue behaviour or patient priority in this version.
+    </Warning>
+  </Step>
+
+  <Step title="Check In the Patient at the Waiting Room">
+    After registration, check the patient into the waiting room. This call creates an active **PatientTrajectory**, which tracks the patient through every subsequent stage of their visit (cashier, consultation, discharge).
+
+    **Endpoint:** `POST /api/waiting-room/check-in`
+
+    ```bash
+    curl -X POST https://your-clinic.local/api/waiting-room/check-in \
+      -H "Authorization: Bearer eyJhbGciOi..." \
+      -H "Content-Type: application/json" \
+      -H "X-Correlation-Id: 550e8400-e29b-41d4-a716-446655440001" \
+      -d '{
+        "queueId": "Q-2026-03-19-MAIN",
+        "appointmentReference": "APT-20260319-0045",
+        "patientId": "PAT-0045",
+        "patientName": "Ana Perez",
+        "consultationType": "GeneralMedicine",
+        "priority": "Standard"
+      }'
+    ```
+
+    **Request body fields:**
+
+    | Field | Type | Description |
+    |---|---|---|
+    | `queueId` | string | Must match the queue used in Step 2 |
+    | `appointmentReference` | string | Reference to the appointment |
+    | `patientId` | string | Must match the patient registered in Step 2 |
+    | `patientName` | string | Patient's full name |
+    | `consultationType` | string | Type of consultation, e.g. `GeneralMedicine` |
+    | `priority` | string | e.g. `Standard`, `Urgent` |
+
+    **Successful response (`200 OK`):**
+
+    ```json
+    {
+      "success": true,
+      "message": "Operation completed successfully",
+      "correlationId": "CORR-...",
+      "executedAt": "2026-03-19T14:05:00Z"
+    }
+    ```
+
+    <Note>
+      A successful check-in transitions the PatientTrajectory to its initial active state. If a trajectory for this patient is already open, the API returns **409 Conflict** to prevent duplicate entries.
+    </Note>
+  </Step>
+
+</Steps>
+
+## Error Reference
+
+| Status | Meaning |
+|---|---|
+| `400 Bad Request` | Missing or invalid fields in the request body |
+| `401 Unauthorized` | Missing or expired Bearer token |
+| `403 Forbidden` | Authenticated user does not have the Receptionist or Supervisor role |
+| `409 Conflict` | A PatientTrajectory for this patient is already active in the queue |
+| `422 Unprocessable Entity` | The requested domain transition is invalid given the current trajectory state |
+| `503 Service Unavailable` | The service is temporarily unavailable |

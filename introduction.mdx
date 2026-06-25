@@ -1,0 +1,68 @@
+---
+title: "RLApp V2: Clinical Waiting Room Management System"
+sidebarTitle: "Introduction"
+description: "RLApp V2 is a medical waiting room and patient trajectory management platform built on event sourcing, CQRS, and real-time SignalR notifications."
+---
+
+RLApp V2 is a full-stack platform designed to manage patient flow in clinical environments — from the moment a patient arrives at reception through cashier processing and into the consultation room. It replaces ad-hoc tracking methods with a structured, auditable, and real-time system that gives every stakeholder a live view of the waiting room and each patient's current stage.
+
+## What RLApp V2 Solves
+
+In busy medical facilities, patient flow is often managed manually or through disconnected tools. This leads to lost context between reception, cashier, and medical staff; no single source of truth for where a patient is at any moment; and no historical record of trajectory timings for quality analysis.
+
+RLApp V2 addresses these problems by modelling each patient visit as a **PatientTrajectory** aggregate, persisted via Event Sourcing in an append-only event store. Every state transition is a domain event — nothing is overwritten, everything is auditable. Projections derived from those events power the waiting room monitor, the operations dashboard, and per-room consultation views, each updated in real time over SignalR and a server-sent events bridge.
+
+## The Patient Journey
+
+Every patient visit follows a defined flow through the system. Staff at each station see only the patients relevant to their role, and each hand-off is recorded as an immutable domain event.
+
+```
+(start) → Recepcion → Caja → LlamadoConsulta → EnConsulta → TrayectoriaFinalizada
+                                                            ↘ TrayectoriaCancelada
+```
+
+| Stage | Actor | Description |
+|---|---|---|
+| **Recepcion** | Receptionist | Patient is registered and checked in to the waiting queue |
+| **Caja** | Cashier | Patient completes administrative and payment steps |
+| **LlamadoConsulta** | System / Nurse | Patient is called to the consulting room |
+| **EnConsulta** | Doctor | Active medical consultation is in progress |
+| **TrayectoriaFinalizada** | System | Trajectory completed successfully |
+| **TrayectoriaCancelada** | Staff | Trajectory cancelled at any point |
+
+## Key Capabilities
+
+<CardGroup cols={2}>
+  <Card title="Event-Sourced Patient Trajectories" icon="timeline">
+    Every patient visit is modelled as a stream of domain events stored in an append-only `event_store`. The full history of any trajectory can be replayed at any time, enabling audits, debugging, and retrospective analytics.
+  </Card>
+  <Card title="Real-Time Waiting Room Updates" icon="bolt">
+    A SignalR hub at `/hubs/notifications` broadcasts domain events to connected clients. A server-sent events (SSE) bridge delivers those notifications to browser clients that cannot maintain a WebSocket connection.
+  </Card>
+  <Card title="CQRS with Read Projections" icon="table-columns">
+    Commands mutate state through MediatR-dispatched use cases. Queries hit purpose-built read-model tables — `waiting_room_monitor_views`, `patient_trajectory_views`, and `operations_dashboard_views` — kept in sync by event projections.
+  </Card>
+  <Card title="Role-Based Access Control" icon="shield-halved">
+    JWT Bearer authentication with role-based authorization. Staff users carry a role (`Supervisor`, `Support`, etc.) encoded in the token, scoping their access to specific pages and operations.
+  </Card>
+  <Card title="Reliable Messaging with Outbox" icon="envelopes-bulk">
+    Domain events are published to RabbitMQ via MassTransit. An Outbox Pattern implementation ensures at-least-once delivery: the `OutboxProcessor` background service polls the `outbox_messages` table and dispatches pending messages, eliminating dual-write failures.
+  </Card>
+  <Card title="Full Observability" icon="chart-line">
+    OpenTelemetry instrumentation exports traces and metrics. A Prometheus endpoint exposes runtime and application metrics for scraping, giving ops teams end-to-end visibility from HTTP request to database query.
+  </Card>
+</CardGroup>
+
+## Technology Choices
+
+RLApp V2 is built on a deliberately modern and proven stack:
+
+- **Backend**: ASP.NET Core (.NET) with a hexagonal (Ports & Adapters) architecture, keeping the domain free of infrastructure concerns.
+- **Frontend**: Next.js 16 with the App Router, React 19, and TypeScript — server components handle data fetching while client components subscribe to real-time streams.
+- **Database**: PostgreSQL 17, used both as the event store and as the home for read-model projections and audit logs.
+- **Messaging**: RabbitMQ 3.13 with MassTransit, providing durable topic-based routing, saga orchestration via MassTransit Automatonymous, and consumer group scaling.
+- **Containerization**: Docker Compose with named profiles (`backend`, `frontend`) allows selective service startup during development and mirrors the production topology locally.
+
+<Note>
+  All services are wired together in Docker Compose. Running the full stack requires only Docker and Docker Compose — no local .NET SDK or Node.js installation is needed for a first look. See the [Quickstart](/quickstart) to be up and running in minutes.
+</Note>

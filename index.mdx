@@ -1,97 +1,66 @@
 ---
-title: "Introduction"
-description: "Welcome to the new home for your documentation"
+title: "RLApp V2: Medical Waiting Room Management Platform"
+sidebarTitle: "Home"
+description: "RLApp V2 is a full-stack clinical waiting room and patient trajectory management system built with ASP.NET Core, PostgreSQL, RabbitMQ, and Next.js 16."
 ---
 
-## Setting up
+RLApp V2 is a medical waiting room and patient trajectory management platform designed for clinics and healthcare facilities. It orchestrates the full patient journey — from reception check-in through cashier validation to medical consultation — using Event Sourcing, CQRS, and real-time notifications.
 
-Get your documentation site up and running in minutes.
-
-<Card
-  title="Start here"
-  icon="rocket"
-  href="/quickstart"
-  horizontal
->
-  Follow our three step quickstart guide.
-</Card>
-
-## Make it yours
-
-Design a docs site that looks great and empowers your users.
-
-<Columns cols={2}>
-  <Card
-    title="Edit locally"
-    icon="pen-to-square"
-    href="/development"
-  >
-    Edit your docs locally and preview them in real time.
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Deploy RLApp V2 with Docker Compose in minutes
   </Card>
-  <Card
-    title="Customize your site"
-    icon="palette"
-    href="/essentials/settings"
-  >
-    Customize the design and colors of your site to match your brand.
+  <Card title="Architecture" icon="diagram-project" href="/architecture">
+    Understand the hexagonal architecture and event-driven design
   </Card>
-    <Card
-    title="Set up navigation"
-    icon="map"
-    href="/essentials/navigation"
-  >
-    Organize your docs to help users find what they need and succeed with your product.
+  <Card title="Patient Trajectory" icon="route" href="/concepts/patient-trajectory">
+    Learn how patient journeys are tracked end-to-end
   </Card>
-  <Card
-    title="API documentation"
-    icon="terminal"
-    href="/api-reference/introduction"
-  >
-    Auto-generate API documentation from OpenAPI specifications.
+  <Card title="API Reference" icon="code" href="/api/authentication">
+    Explore the full REST API with request/response schemas
   </Card>
-</Columns>
+</CardGroup>
 
-## Create beautiful pages
+## Key Capabilities
 
-Everything you need to create world-class documentation.
+<CardGroup cols={3}>
+  <Card title="Event Sourcing" icon="database">
+    Every state change is stored as an immutable domain event, enabling full audit trails and trajectory replay
+  </Card>
+  <Card title="Real-Time Updates" icon="bolt">
+    SignalR hub with SSE bridge delivers sub-500ms patient status updates to all connected staff dashboards
+  </Card>
+  <Card title="Role-Based Access" icon="shield-halved">
+    Fine-grained RBAC with five roles: Receptionist, Cashier, Doctor, Supervisor, and Support
+  </Card>
+  <Card title="Outbox Pattern" icon="envelope">
+    Reliable message delivery via a transactional outbox with RabbitMQ and MassTransit
+  </Card>
+  <Card title="Observability" icon="chart-line">
+    OpenTelemetry distributed tracing and Prometheus metrics out of the box
+  </Card>
+  <Card title="Auto-Migrations" icon="arrows-rotate">
+    EF Core database migrations applied automatically on startup — no manual schema management
+  </Card>
+</CardGroup>
 
-<Columns cols={2}>
-  <Card
-    title="Write with MDX"
-    icon="pen-fancy"
-    href="/essentials/markdown"
-  >
-    Use MDX to style your docs pages.
-  </Card>
-  <Card
-    title="Code samples"
-    icon="code"
-    href="/essentials/code"
-  >
-    Add sample code to demonstrate how to use your product.
-  </Card>
-  <Card
-    title="Images"
-    icon="image"
-    href="/essentials/images"
-  >
-    Display images and other media.
-  </Card>
-  <Card
-    title="Reusable snippets"
-    icon="recycle"
-    href="/essentials/reusable-snippets"
-  >
-    Write once and reuse across your docs.
-  </Card>
-</Columns>
+## Patient Flow
 
-## Need inspiration?
+<Steps>
+  <Step title="Reception Check-In">
+    Receptionist registers the patient and assigns them to a queue. A patient trajectory is automatically opened.
+  </Step>
+  <Step title="Waiting Room">
+    Patient waits in the queue. The waiting room display updates in real time via SignalR events.
+  </Step>
+  <Step title="Cashier Validation">
+    Cashier calls the next patient, validates payment, and advances the trajectory to consultation-ready.
+  </Step>
+  <Step title="Medical Consultation">
+    Doctor claims the patient, conducts the consultation, and finishes — closing the trajectory with a full audit record.
+  </Step>
+</Steps>
 
-<Card
-  title="See complete examples"
-  icon="stars"
-  href="https://mintlify.com/customers"
->
-  Browse our showcase of exceptional documentation sites.
-</Card>
+<Note>
+  All patient data flows through the **Patient Trajectory** aggregate, providing a single source of truth for each visit. See [Patient Trajectory](/concepts/patient-trajectory) for the complete state machine.
+</Note>

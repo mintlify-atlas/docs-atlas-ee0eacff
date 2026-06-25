@@ -1,0 +1,129 @@
+---
+title: Queues and Turns
+sidebarTitle: Queues & Turns
+description: Learn how RLApp V2 organises patients into waiting queues, assigns turn numbers, and drives the turn lifecycle from registration to completion.
+---
+
+A **WaitingQueue** is the aggregate that manages the ordered list of patients waiting to be seen during a clinical session. Each queue corresponds to one session on a given date and location, and every patient who enters the system is assigned a **turn** within that queue. Together, queues and turns form the operational backbone that drives the waiting room display, cashier workflows, and doctor call sequences.
+
+## What Is a WaitingQueue?
+
+A `WaitingQueue` aggregate is created when a clinical session opens. It holds the authoritative state of all patient turns for that session — who has registered, who has been called, who is currently in consultation, and who has been marked absent. All of this state is driven by domain events, and the queue never stores derived data that conflicts with its event log.
+
+A single queue covers one operational context (e.g., the main outpatient department) for one calendar day. Multiple queues can exist for different departments or sessions on the same day, each with its own independent turn sequence.
+
+## Queue ID Format
+
+Queue identifiers encode the date and the clinic area, making them human-readable and sortable by date without additional metadata.
+
+**Format:**
+
+```
+Q-{YYYY}-{MM}-{DD}-{Area}
+```
+
+**Example:**
+
+```
+Q-2026-03-19-MAIN
+```
+
+| Segment | Value | Meaning |
+|---|---|---|
+| `Q` | `Q` | Fixed prefix for all queue IDs |
+| Date | `2026-03-19` | The calendar date of the clinical session |
+| Area | `MAIN` | The clinic area or department identifier |
+
+### Public Waiting Room Default Queue
+
+The public-facing waiting room display always connects to the default queue defined by the environment variable:
+
+```
+PUBLIC_WAITING_ROOM_DEFAULT_QUEUE_ID=CONSULTA-EXTERNA-PRINCIPAL
+```
+
+This value identifies the primary outpatient queue and is used by the waiting room monitor projection to populate the display screens automatically.
+
+## Turn Lifecycle
+
+Every patient that enters the system is assigned a turn. A turn progresses through a defined set of stages, each triggered by a corresponding domain event.
+
+<Steps>
+  <Step title="Registration">
+    A staff member at reception registers the patient. The system assigns a sequential turn number and emits `PatientRegistered`. The patient is now in the queue but has not yet physically arrived at the waiting room.
+  </Step>
+  <Step title="Check-in">
+    When the patient arrives at the waiting room, a receptionist confirms their presence. The `PatientCheckedIn` event is recorded and the patient's turn becomes active in the waiting room display.
+  </Step>
+  <Step title="Called">
+    A doctor or cashier calls the patient by triggering `PatientCalled` (from the waiting room) or `PatientCalledToRoom` (from the consulting room). The patient is notified via the display and any configured notification channel.
+  </Step>
+  <Step title="In Progress">
+    The patient is in an active interaction — either at the cashier window (`PatientPaymentValidated`) or inside the consulting room (`PatientClaimedForAttention` / `PatientClaimedForConsultation`). The turn is locked to that staff member's session.
+  </Step>
+  <Step title="Completed or Absent">
+    The turn reaches a terminal state:
+    - **Completed** — `PatientAttentionCompleted` or `ConsultationFinished` closes the turn successfully.
+    - **Absent** — `PatientMarkedAbsent` or `PatientMarkedAbsentAtConsultation` marks the patient as a no-show. The turn is closed but recorded for reporting purposes.
+  </Step>
+</Steps>
+
+## Priority Levels
+
+Turns support **priority levels** to allow clinical staff to fast-track patients who require urgent attention. The default level is **Standard**. Higher priority turns are surfaced at the top of the call queue, ensuring that staff always see the most urgent patients first regardless of registration order.
+
+<Tip>
+  Only **Supervisor** role holders can modify turn priority after registration. Standard staff see the queue ordered by priority first, then by registration time within each priority tier.
+</Tip>
+
+## Domain Events Reference
+
+RLApp V2 defines fourteen domain events that govern queue and consultation state. They are divided into two groups.
+
+<Tabs>
+  <Tab title="Queue Events (EV-001 – EV-007)">
+    These events affect the `WaitingQueue` aggregate and the patient's turn within the waiting room.
+
+    | Code | Event | Description |
+    |---|---|---|
+    | EV-001 | `PatientRegistered` | Patient added to the queue via reception. Assigns a turn number. |
+    | EV-002 | `PatientCheckedIn` | Patient confirmed present in the waiting room. |
+    | EV-003 | `PatientCalled` | Patient called by a doctor or staff member. |
+    | EV-004 | `PatientClaimedForAttention` | Doctor claimed the patient to begin interaction. |
+    | EV-005 | `PatientPaymentValidated` | Cashier confirmed and validated the patient's payment. |
+    | EV-006 | `PatientMarkedAbsent` | Patient did not respond and has been marked absent. |
+    | EV-007 | `PatientAttentionCompleted` | Patient's attention at the queue level is finished. |
+  </Tab>
+  <Tab title="Consultation Events (EV-008 – EV-014)">
+    These events affect the consulting room context and the patient's in-room consultation state.
+
+    | Code | Event | Description |
+    |---|---|---|
+    | EV-008 | `ConsultingRoomActivated` | A consulting room is opened and made available to receive patients. |
+    | EV-009 | `ConsultingRoomDeactivated` | A consulting room is closed and removed from the active pool. |
+    | EV-010 | `PatientCalledToRoom` | Patient is called specifically to a consulting room. |
+    | EV-011 | `PatientClaimedForConsultation` | Doctor inside the room claims the patient to begin the consultation. |
+    | EV-012 | `ConsultationFinished` | The doctor marks the consultation as completed. |
+    | EV-013 | `PatientMarkedAbsentAtConsultation` | Patient did not arrive at the room and is marked absent at this stage. |
+    | EV-014 | *(Reserved)* | Reserved for future extension of the consultation flow. |
+  </Tab>
+</Tabs>
+
+<Note>
+  Queue events (EV-001 to EV-007) also trigger corresponding `PatientTrajectory` events that update the patient's trajectory aggregate. See [Patient Trajectory](/concepts/patient-trajectory) for the full event-sourcing details.
+</Note>
+
+## Relationship Between Queues and Trajectories
+
+A queue manages **operational position** — who is next in line, who has been called, and who is absent. A trajectory manages **clinical history** — a complete, immutable record of every stage a patient passed through. The two aggregates are complementary:
+
+<CardGroup cols={2}>
+  <Card title="WaitingQueue" icon="list-ol">
+    Tracks the ordered list of patients for a session. Drives the waiting room display and staff call interfaces. Scoped to one session day.
+  </Card>
+  <Card title="PatientTrajectory" icon="route">
+    Records every stage transition as an immutable event. Provides the full audit trail and clinical history. Persists beyond the session.
+  </Card>
+</CardGroup>
+
+When a patient's turn progresses in the queue, the corresponding trajectory event is recorded automatically, keeping both aggregates in sync through the same domain action.

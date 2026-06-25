@@ -1,0 +1,129 @@
+---
+title: Roles and Permissions
+sidebarTitle: Roles & Permissions
+description: Explore RLApp V2's role-based access control model, which staff roles exist, what each can do, and how JWT tokens carry role claims.
+---
+
+RLApp V2 uses **role-based access control (RBAC)** to protect every API endpoint and hub connection. Each staff member is assigned exactly one role, encoded as a claim inside their JWT token. The server validates the role claim on every request and rejects any operation the caller's role is not authorised to perform. There are five roles in the system: **Receptionist**, **Cashier**, **Doctor**, **Supervisor**, and **Support**.
+
+## Staff Roles
+
+<CardGroup cols={2}>
+  <Card title="Receptionist" icon="person-circle-check">
+    Front-desk staff who greet patients and manage queue entry. Can **register patients** into the queue and **check patients in** to the waiting room.
+  </Card>
+  <Card title="Cashier" icon="cash-register">
+    Finance window staff who handle payment workflows. Can **call the next patient** to the cashier, **validate payments**, **mark payments pending**, and **mark patients absent** at the cashier stage.
+  </Card>
+  <Card title="Doctor" icon="stethoscope">
+    Clinical staff who conduct consultations. Can **call patients** from the waiting room, **claim the next patient** for consultation, **finish a consultation**, and **mark patients absent** at the consultation stage.
+  </Card>
+  <Card title="Supervisor" icon="user-shield">
+    Operations leads with full staff-level access plus administrative controls. Can perform all Receptionist, Cashier, and Doctor actions. Additionally can **activate and deactivate consulting rooms**, **change staff roles**, and **view patient trajectories**.
+  </Card>
+  <Card title="Support" icon="wrench">
+    Technical support and operations engineering staff. Can **query patient trajectories** and **trigger trajectory rebuilds**. Cannot perform any clinical workflow actions.
+  </Card>
+</CardGroup>
+
+<Info>
+  The `StaffRole` value object in the domain accepts exactly one of: `Receptionist`, `Cashier`, `Doctor`, `Supervisor`, `Support`. Role assignment is managed through the `POST /api/staff/users/change-role` endpoint, which is restricted to **Supervisors** only.
+</Info>
+
+## Authorization Policies
+
+The following policies are defined in the server's authorization configuration. Each policy maps to a named constant in `AuthorizationPolicies` and is applied as an attribute on individual controllers or endpoints.
+
+| Policy | Required Role(s) |
+|---|---|
+| `AuthenticatedStaff` | Any authenticated user |
+| `ReceptionOperations` | Receptionist, Supervisor |
+| `CashierOperations` | Cashier, Supervisor |
+| `DoctorOperations` | Doctor, Supervisor |
+| `SupervisorOnly` | Supervisor |
+| `SupportOnly` | Support |
+| `SupportOrSupervisor` | Support, Supervisor |
+
+## Permissions Matrix
+
+The table below maps every API endpoint and the real-time hub to the roles that may call it.
+
+| Endpoint | Receptionist | Cashier | Doctor | Supervisor | Support |
+|---|:---:|:---:|:---:|:---:|:---:|
+| `POST /api/reception/register` | ✅ | — | — | ✅ | — |
+| `POST /api/waiting-room/check-in` | ✅ | — | — | ✅ | — |
+| `POST /api/waiting-room/call-patient` | — | — | ✅ | ✅ | — |
+| `POST /api/waiting-room/claim-next` | — | — | ✅ | ✅ | — |
+| `POST /api/cashier/call-next` | — | ✅ | — | ✅ | — |
+| `POST /api/cashier/validate-payment` | — | ✅ | — | ✅ | — |
+| `POST /api/cashier/mark-payment-pending` | — | ✅ | — | ✅ | — |
+| `POST /api/cashier/mark-absent` | — | ✅ | — | ✅ | — |
+| `POST /api/medical/consulting-room/activate` | — | — | — | ✅ | — |
+| `POST /api/medical/consulting-room/deactivate` | — | — | — | ✅ | — |
+| `POST /api/medical/finish-consultation` | — | — | ✅ | ✅ | — |
+| `POST /api/medical/mark-absent` | — | — | ✅ | ✅ | — |
+| `GET /api/patient-trajectories` | — | — | — | ✅ | ✅ |
+| `GET /api/patient-trajectories/{id}` | — | — | — | ✅ | ✅ |
+| `POST /api/patient-trajectories/rebuild` | — | — | — | — | ✅ |
+| `POST /api/staff/users/change-role` | — | — | — | ✅ | — |
+| `WS /hubs/notifications` | ✅ | ✅ | ✅ | ✅ | ✅ |
+
+<Warning>
+  `POST /api/patient-trajectories/rebuild` is the only endpoint exclusively reserved for the **Support** role. Supervisors cannot trigger a rebuild — coordinate with the Support team if a projection rebuild is needed in a production environment.
+</Warning>
+
+## JWT Authentication
+
+RLApp V2 uses **JSON Web Tokens (JWT)** for authentication. After logging in, every subsequent API request must include the token in the `Authorization` header.
+
+### Token Properties
+
+| Property | Value |
+|---|---|
+| Issuer | `RLApp` |
+| Audience | `RLApp.API` |
+| Clock skew | Zero (tokens expire exactly at their `exp` claim) |
+| Role claim | Contains the staff member's assigned `StaffRole` |
+
+### Using the Token
+
+<Steps>
+  <Step title="Authenticate">
+    Obtain a token by authenticating with your staff credentials through the identity endpoint. The response body includes `accessToken` and its expiry.
+
+    ```http
+    POST /api/auth/login
+    Content-Type: application/json
+
+    {
+      "username": "dr.garcia",
+      "password": "••••••••"
+    }
+    ```
+  </Step>
+  <Step title="Include the token in requests">
+    Pass the token in the `Authorization` header using the `Bearer` scheme on every protected request.
+
+    ```http
+    POST /api/waiting-room/claim-next
+    Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+    Content-Type: application/json
+    ```
+  </Step>
+  <Step title="Connect to the notifications hub">
+    The WebSocket notifications hub (`/hubs/notifications`) requires the same token. Pass it as a query parameter when establishing the connection, as browser WebSocket APIs do not support custom headers.
+
+    ```
+    wss://rlapp.example.com/hubs/notifications?access_token=eyJhbGci...
+    ```
+
+    Any authenticated staff member — regardless of role — may connect to the hub.
+  </Step>
+  <Step title="Handle token expiry">
+    Because clock skew is set to **zero**, tokens expire at the exact instant encoded in the `exp` claim. Refresh or re-authenticate before the token expires to avoid `401 Unauthorized` responses mid-session.
+  </Step>
+</Steps>
+
+<Tip>
+  You can inspect the claims inside any JWT at [jwt.io](https://jwt.io). Look for the `role` claim to confirm which `StaffRole` is encoded in the token — this is the value the server uses for every authorization check.
+</Tip>

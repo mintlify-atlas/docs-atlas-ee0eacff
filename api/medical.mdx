@@ -1,0 +1,191 @@
+---
+title: "Medical API: Consulting Rooms and Consultation Management"
+sidebarTitle: "Medical"
+description: "Endpoints for activating consulting rooms, finishing consultations, and managing patient absence at the medical stage in RLApp V2."
+---
+
+The medical API covers the consultation stage of a patient's trajectory. Supervisors manage the lifecycle of consulting rooms — activating and deactivating them as doctors become available — while doctors use the consultation endpoints to close visits and record absences. Room management requires the **Supervisor** role; consultation actions require the `DoctorOperations` permission, which is granted to both **Doctor** and **Supervisor** roles.
+
+---
+
+## Activate Consulting Room
+
+<br />
+
+**`POST /api/medical/consulting-room/activate`**
+
+Marks a consulting room as active and available to receive patients. This endpoint is restricted to Supervisors.
+
+<ParamField body="roomId" type="string" required>
+  The identifier of the consulting room to activate (e.g. `ROOM-01`).
+</ParamField>
+
+**Response — 200 OK** — `CommandResult`
+
+```bash
+curl -X POST http://localhost:5094/api/medical/consulting-room/activate \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -H "X-Correlation-Id: <uuid>" \
+  -d '{ "roomId": "ROOM-01" }'
+```
+
+```json
+{
+  "success": true,
+  "message": "Operation completed",
+  "correlationId": "CORR-...",
+  "executedAt": "2026-03-19T14:00:00Z"
+}
+```
+
+---
+
+## Deactivate Consulting Room
+
+<br />
+
+**`POST /api/medical/consulting-room/deactivate`**
+
+Marks an active consulting room as inactive. Once deactivated, the room will not receive new patient assignments until it is activated again.
+
+<ParamField body="roomId" type="string" required>
+  The identifier of the consulting room to deactivate (e.g. `ROOM-01`).
+</ParamField>
+
+<Warning>
+  If the specified room does not exist, this endpoint returns **400 Bad Request** rather than 404 Not Found. This is a known inconsistency in the current implementation. Do not rely on a 404 response to detect missing rooms — always verify room identifiers before calling this endpoint.
+</Warning>
+
+**Response — 200 OK** — `CommandResult`
+
+```bash
+curl -X POST http://localhost:5094/api/medical/consulting-room/deactivate \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -H "X-Correlation-Id: <uuid>" \
+  -d '{ "roomId": "ROOM-01" }'
+```
+
+```json
+{
+  "success": true,
+  "message": "Operation completed",
+  "correlationId": "CORR-...",
+  "executedAt": "2026-03-19T14:00:00Z"
+}
+```
+
+---
+
+## Finish Consultation
+
+<br />
+
+**`POST /api/medical/finish-consultation`**
+
+Marks the current consultation as complete. This transitions the patient's trajectory to the `TrayectoriaFinalizada` state, permanently closing their journey for the current visit. The `turnId` and `outcome` fields are required by the request schema but are not consumed by the handler.
+
+<ParamField body="turnId" type="string" required>
+  Turn identifier. Required by the DTO schema but not used by the handler.
+</ParamField>
+<ParamField body="queueId" type="string" required>
+  The active queue identifier used to locate the patient's current trajectory.
+</ParamField>
+<ParamField body="patientId" type="string" required>
+  The patient whose consultation is being finished.
+</ParamField>
+<ParamField body="roomId" type="string" required>
+  The consulting room in which the consultation took place.
+</ParamField>
+<ParamField body="outcome" type="string" required>
+  Consultation outcome descriptor. Required by the DTO schema but not read by the handler.
+</ParamField>
+
+<Note>
+  Finishing a consultation **closes the patient trajectory** — the trajectory moves to `TrayectoriaFinalizada` and no further stage transitions are possible for that visit. Ensure the correct `queueId` and `patientId` combination is supplied, as this action is not reversible through the standard API.
+</Note>
+
+<Warning>
+  `turnId` and `outcome` must be included in the request to pass schema validation, but the finish-consultation handler does not read them. The state transition is driven by `queueId`, `patientId`, and `roomId`.
+</Warning>
+
+**Response — 200 OK** — `CommandResult`
+
+```bash
+curl -X POST http://localhost:5094/api/medical/finish-consultation \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -H "X-Correlation-Id: <uuid>" \
+  -d '{
+    "turnId": "TURN-00045",
+    "queueId": "Q-2026-03-19-MAIN",
+    "patientId": "PAT-0045",
+    "roomId": "ROOM-01",
+    "outcome": "Completed"
+  }'
+```
+
+```json
+{
+  "success": true,
+  "message": "Operation completed",
+  "correlationId": "CORR-...",
+  "executedAt": "2026-03-19T14:00:00Z"
+}
+```
+
+---
+
+## Mark Patient Absent at Consultation
+
+<br />
+
+**`POST /api/medical/mark-absent`**
+
+Records that the patient did not appear for their scheduled consultation. The absence is registered against the consulting room and queue, and the trajectory is updated accordingly.
+
+<ParamField body="queueId" type="string" required>
+  The queue identifier for the patient's current visit.
+</ParamField>
+<ParamField body="patientId" type="string" required>
+  The identifier of the patient who failed to appear.
+</ParamField>
+<ParamField body="roomId" type="string" required>
+  The consulting room from which the patient was called.
+</ParamField>
+
+**Response — 200 OK** — `CommandResult`
+
+```bash
+curl -X POST http://localhost:5094/api/medical/mark-absent \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -H "X-Correlation-Id: <uuid>" \
+  -d '{
+    "queueId": "Q-2026-03-19-MAIN",
+    "patientId": "PAT-0045",
+    "roomId": "ROOM-01"
+  }'
+```
+
+```json
+{
+  "success": true,
+  "message": "Operation completed",
+  "correlationId": "CORR-...",
+  "executedAt": "2026-03-19T14:00:00Z"
+}
+```
+
+---
+
+## Error Responses
+
+| Status | Meaning |
+|--------|---------|
+| `400 Bad Request` | The request body failed schema validation, or (for deactivate) the specified room does not exist. |
+| `401 Unauthorized` | No valid `Authorization` header was provided. |
+| `403 Forbidden` | The authenticated user lacks the required permission. Room management requires the Supervisor role; consultation actions require the DoctorOperations permission. |
+| `409 Conflict` | A conflicting state transition was attempted (e.g. finishing a consultation that is not currently open). |
+| `500 Internal Server Error` | An unexpected error occurred. Reference the `correlationId` for tracing. |

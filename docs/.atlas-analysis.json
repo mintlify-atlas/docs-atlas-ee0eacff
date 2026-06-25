@@ -1,0 +1,89 @@
+{
+  "projectType": "saas",
+  "projectName": "RLApp V2",
+  "projectDescription": "A full-stack medical waiting room and patient trajectory management platform built with ASP.NET Core, PostgreSQL, RabbitMQ, and Next.js.",
+  "theme": "luma",
+  "primaryColor": "#2563EB",
+  "lightColor": "#3B82F6",
+  "darkColor": "#1D4ED8",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": ["introduction", "quickstart", "architecture"]
+          },
+          {
+            "group": "Core Concepts",
+            "pages": ["concepts/patient-trajectory", "concepts/queues-and-turns", "concepts/roles-and-permissions"]
+          },
+          {
+            "group": "Workflows",
+            "pages": ["workflows/reception", "workflows/waiting-room", "workflows/cashier", "workflows/medical"]
+          },
+          {
+            "group": "Real-Time & Observability",
+            "pages": ["realtime/signalr", "observability/health-checks", "observability/metrics"]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Authentication",
+            "pages": ["api/authentication"]
+          },
+          {
+            "group": "Endpoints",
+            "pages": [
+              "api/reception",
+              "api/waiting-room",
+              "api/cashier",
+              "api/medical",
+              "api/patient-trajectories",
+              "api/staff-users",
+              "api/health"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Hexagonal architecture (Ports & Adapters) with Event Sourcing and CQRS",
+    "Patient trajectory tracking across reception, cashier, and consultation stages",
+    "Real-time notifications via SignalR hub and Server-Sent Events (SSE)",
+    "RabbitMQ messaging with Outbox Pattern for reliable event delivery",
+    "Role-based access control: Receptionist, Cashier, Doctor, Supervisor, Support",
+    "OpenTelemetry tracing and Prometheus metrics integration",
+    "Automated database migrations on startup with EF Core",
+    "Next.js 16 frontend with BFF proxy pattern and React Query"
+  ],
+  "publicApiSurface": [
+    "POST /api/staff/auth/login",
+    "POST /api/staff/users/change-role",
+    "POST /api/reception/register",
+    "POST /api/waiting-room/check-in",
+    "POST /api/waiting-room/call-patient",
+    "POST /api/waiting-room/claim-next",
+    "POST /api/cashier/call-next",
+    "POST /api/cashier/validate-payment",
+    "POST /api/cashier/mark-payment-pending",
+    "POST /api/cashier/mark-absent",
+    "POST /api/medical/consulting-room/activate",
+    "POST /api/medical/consulting-room/deactivate",
+    "POST /api/medical/finish-consultation",
+    "POST /api/medical/mark-absent",
+    "GET /api/patient-trajectories",
+    "GET /api/patient-trajectories/{trajectoryId}",
+    "POST /api/patient-trajectories/rebuild",
+    "GET /health",
+    "GET /health/ready",
+    "GET /health/live",
+    "GET /health/startup",
+    "WS /hubs/notifications (SignalR)"
+  ]
+}

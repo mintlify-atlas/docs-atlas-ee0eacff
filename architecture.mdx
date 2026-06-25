@@ -1,0 +1,213 @@
+---
+title: "RLApp V2 Architecture: Hexagonal Design with Event Sourcing"
+sidebarTitle: "Architecture"
+description: "A deep dive into RLApp V2's hexagonal architecture, event sourcing pipeline, CQRS projections, messaging layer, and real-time delivery."
+---
+
+RLApp V2 is architected around three complementary principles: **Hexagonal Architecture** (Ports & Adapters) to keep the domain independent of infrastructure; **Event Sourcing with CQRS** to give every patient trajectory an immutable, replayable history; and **reliable async messaging** via the Outbox Pattern to guarantee domain events reach downstream consumers even across process restarts. The sections below trace how a single patient visit flows from HTTP request through domain logic and out to every subscribed client.
+
+## Hexagonal Architecture
+
+The backend is structured as eight .NET projects that form distinct concentric layers. Dependencies point inward only — the domain has no knowledge of HTTP, RabbitMQ, or EF Core.
+
+```
+RLApp.Domain          ← innermost: pure domain, zero external dependencies
+RLApp.Ports           ← port interfaces (inbound & outbound contracts)
+RLApp.Application     ← use cases, MediatR command/query handlers
+RLApp.Adapters.Http        ← REST controllers, middleware, request/response DTOs
+RLApp.Adapters.Messaging   ← MassTransit / RabbitMQ consumers
+RLApp.Adapters.Persistence ← EF Core repositories
+RLApp.Infrastructure       ← IoC composition, background services (OutboxProcessor)
+RLApp.Api             ← outermost: Program.cs entry point, SignalR hubs
+```
+
+<CardGroup cols={2}>
+  <Card title="RLApp.Domain" icon="circle-dot">
+    Pure domain layer containing the four aggregates — `WaitingQueue`, `PatientTrajectory`, `ConsultingRoom`, and `StaffUser` — along with domain events and value objects. References no NuGet packages outside the BCL.
+  </Card>
+  <Card title="RLApp.Ports" icon="plug">
+    Declares the inbound and outbound port interfaces. Inbound ports are use-case contracts called by the HTTP adapter. Outbound ports are repository and messaging contracts implemented by the infrastructure adapters.
+  </Card>
+  <Card title="RLApp.Application" icon="gears">
+    Hosts all MediatR command and query handlers — the application's use cases. Orchestrates domain aggregates through outbound port interfaces without touching HTTP or persistence directly.
+  </Card>
+  <Card title="RLApp.Adapters.Http" icon="globe">
+    ASP.NET Core controllers, middleware pipeline, and DTO mappings. Translates HTTP requests into MediatR commands/queries and maps domain results back to HTTP responses.
+  </Card>
+  <Card title="RLApp.Adapters.Messaging" icon="envelopes-bulk">
+    MassTransit consumers that receive messages from RabbitMQ exchanges and dispatch them as MediatR commands into the application layer.
+  </Card>
+  <Card title="RLApp.Adapters.Persistence" icon="database">
+    EF Core `DbContext`, entity configurations, and repository implementations. Translates between domain aggregates and the PostgreSQL schema.
+  </Card>
+  <Card title="RLApp.Infrastructure" icon="screwdriver-wrench">
+    IoC container composition root and cross-cutting infrastructure. Hosts the `OutboxProcessor` background service responsible for polling and dispatching pending outbox messages.
+  </Card>
+  <Card title="RLApp.Api" icon="rocket">
+    The deployable entry point. Contains `Program.cs`, SignalR hub registration, and the OpenTelemetry / Prometheus pipeline bootstrapping.
+  </Card>
+</CardGroup>
+
+<Note>
+  Because `RLApp.Domain` and `RLApp.Ports` carry zero infrastructure dependencies, they can be unit-tested in complete isolation. All adapter substitution happens at the IoC composition root in `RLApp.Infrastructure`.
+</Note>
+
+## Event Sourcing and CQRS
+
+The `PatientTrajectory` aggregate is the heart of the system's event-sourcing model. Rather than storing the current state of a patient's visit, the system appends one domain event for every state transition to the `event_store` table. The aggregate is reconstituted on demand by replaying its event stream.
+
+### Domain Events
+
+Events are grouped by the aggregate that raises them:
+
+**Queue events (EV-001 – EV-007)**
+
+| Event | Trigger |
+|---|---|
+| `PatientRegistered` | Patient added to the waiting queue at reception |
+| `PatientCheckedIn` | Patient's presence confirmed |
+| `PatientCalled` | Patient called from the waiting room |
+| *(EV-004 – EV-007)* | Further queue lifecycle transitions |
+
+**Consultation events (EV-008 – EV-014)**
+
+| Event | Trigger |
+|---|---|
+| `PatientClaimedForAttention` | Doctor claims the patient in their room |
+| `PatientAttentionCompleted` | Consultation finished |
+| *(EV-010 – EV-014)* | Further consultation lifecycle transitions |
+
+**PatientTrajectory events**
+
+| Event | Purpose |
+|---|---|
+| `PatientTrajectoryOpened` | New trajectory created for a visit |
+| `PatientTrajectoryStageRecorded` | A stage transition is persisted |
+| `PatientTrajectoryCompleted` | Terminal success state |
+| `PatientTrajectoryCancelled` | Terminal cancellation state |
+| `PatientTrajectoryRebuilt` | Aggregate reconstituted from the event stream |
+
+### Event Flow
+
+```
+HTTP Request
+    │
+    ▼
+RLApp.Adapters.Http  (controller validates & maps to command)
+    │
+    ▼
+RLApp.Application    (MediatR handler loads aggregate via repo)
+    │
+    ▼
+RLApp.Domain         (aggregate raises domain event, mutates state)
+    │
+    ├──▶ event_store          (append-only write via EF Core)
+    │
+    └──▶ outbox_messages      (event envelope staged for dispatch)
+```
+
+### CQRS Read Projections
+
+Commands write exclusively through the domain model. Queries never touch the event store directly — they read from purpose-built projection tables that are updated as events are processed:
+
+| Projection Table | Consumer |
+|---|---|
+| `patient_trajectory_views` | `/trajectory` frontend page |
+| `waiting_room_monitor_views` | `/waiting-room` live display |
+| `operations_dashboard_views` | Supervisor analytics dashboard |
+| `consultation_state` | `/medical` consultation view |
+
+<Tip>
+  Because projections are derived views, they can be dropped and rebuilt at any time by replaying the event store from the beginning — a key advantage of the event sourcing model for schema migrations and bug fixes in read logic.
+</Tip>
+
+## Design Patterns
+
+RLApp V2 employs several complementary patterns that work together across the architecture:
+
+<Accordion title="Outbox Pattern">
+  Before a use-case handler commits its database transaction, it writes the domain event envelope to the `outbox_messages` table **in the same transaction**. The `OutboxProcessor` background service (in `RLApp.Infrastructure`) then polls this table on a 500 ms interval and publishes batches of up to 50 messages to RabbitMQ via MassTransit. Once a message is confirmed as published it is marked as processed. This guarantees that a domain state change and its corresponding message publication are always atomic — even if the process crashes between the commit and the broker publish.
+</Accordion>
+
+<Accordion title="Saga (MassTransit Automatonymous)">
+  Long-running business workflows — such as coordinating the hand-off between queue management and consultation room assignment — are modelled as MassTransit sagas using the Automatonymous state machine DSL. Saga state is persisted in PostgreSQL so it survives service restarts.
+</Accordion>
+
+<Accordion title="Factory (PatientTrajectoryIdFactory)">
+  The `PatientTrajectoryIdFactory` encapsulates the identity-generation strategy for new trajectories, keeping ID concerns out of both the aggregate constructor and the application layer.
+</Accordion>
+
+<Accordion title="Projection (Read Model)">
+  Event handlers registered in the application layer listen for committed domain events and apply incremental updates to the read-model tables. Each projection is an independent handler — adding a new read model does not touch existing projections or the domain.
+</Accordion>
+
+## Messaging Layer
+
+All async communication flows through RabbitMQ 3.13 with MassTransit as the abstraction layer. MassTransit manages exchange and queue topology, serialization, retry policies, and consumer registration.
+
+```
+OutboxProcessor (500 ms poll, batch 50)
+    │
+    ▼
+MassTransit publish
+    │
+    ▼
+RabbitMQ exchange  (topic routing)
+    │
+    ├──▶ RLApp.Adapters.Messaging consumers  (internal handlers)
+    └──▶ SignalR notification dispatcher      (real-time fanout)
+```
+
+The `MESSAGING_TRANSPORT` environment variable selects the transport. Setting it to `RabbitMQ` activates the full broker topology. This seam also makes it straightforward to substitute an in-memory transport for integration tests without changing any application code.
+
+<Note>
+  Set `MESSAGING_ENABLED=false` and `HEALTHCHECKS_RABBITMQ_ENABLED=false` in `.env` to start the backend without a RabbitMQ connection — useful for minimal local development or smoke testing the HTTP layer in isolation.
+</Note>
+
+## Real-Time Delivery
+
+Real-time updates reach clients through a two-stage pipeline:
+
+**Stage 1 — SignalR Hub**
+
+`RLApp.Api` registers a SignalR hub at `/hubs/notifications`. When a domain event is processed and a projection is updated, a notification is published to the hub and broadcast to all connected clients or to a specific group (e.g., a specific consulting room's subscribers).
+
+**Stage 2 — SSE Bridge**
+
+Browser clients that subscribe to live updates connect via **Server-Sent Events** rather than a raw WebSocket. A thin SSE bridge endpoint on the Next.js frontend (or the backend, depending on deployment topology) forwards messages received from the SignalR hub as SSE frames. This ensures compatibility with environments where WebSocket upgrades are blocked (e.g., certain reverse proxies or load balancers).
+
+```
+SignalR Hub (/hubs/notifications)
+    │
+    └──▶ SSE bridge endpoint
+              │
+              └──▶ Browser EventSource (React client component)
+```
+
+## Database Schema Overview
+
+All tables live in a single PostgreSQL 17 database (`rlappdb`). EF Core migrations manage the schema; `APPLY_MIGRATIONS_ON_STARTUP=true` in `.env` applies pending migrations automatically on each backend start.
+
+| Table | Purpose |
+|---|---|
+| `event_store` | Append-only stream of all domain events |
+| `outbox_messages` | Staging area for messages pending dispatch to RabbitMQ |
+| `patient_trajectory_views` | Read projection: per-patient trajectory history |
+| `waiting_room_monitor_views` | Read projection: live waiting room state |
+| `operations_dashboard_views` | Read projection: aggregate statistics for supervisors |
+| `consultation_state` | Current state of each consulting room |
+| `staff_users` | Staff accounts with roles and credentials |
+| `audit_logs` | Immutable log of security and operational actions |
+
+<Tip>
+  The `event_store` and `outbox_messages` tables are the source of truth. All `*_views` tables can be truncated and repopulated from the event store without data loss.
+</Tip>
+
+## Observability
+
+RLApp V2 ships with OpenTelemetry instrumentation across the backend:
+
+- **Traces** capture the full request lifecycle — from the HTTP controller through the MediatR pipeline, domain logic, EF Core queries, and MassTransit publish calls.
+- **Metrics** are exported in Prometheus format from a `/metrics` scrape endpoint, covering request rates, queue depths, event processing latency, and OutboxProcessor batch throughput.
+
+This gives operations teams correlated traces for debugging specific patient trajectory failures alongside system-wide metrics dashboards.

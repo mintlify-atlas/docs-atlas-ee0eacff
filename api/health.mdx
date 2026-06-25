@@ -1,0 +1,139 @@
+---
+title: "Health Check Endpoints: Monitoring RLApp V2 Services"
+sidebarTitle: "Health"
+description: "Health, readiness, liveness, and startup probe endpoints for monitoring the operational status of RLApp V2 and all its service dependencies."
+---
+
+RLApp V2 exposes four health check endpoints that report the status of the application and its external dependencies. These endpoints are unauthenticated and designed for use by load balancers, container orchestrators (such as Kubernetes), and monitoring dashboards. Each endpoint returns a structured response indicating whether the service is `Healthy`, `Degraded`, or `Unhealthy`, along with per-component detail.
+
+---
+
+## Endpoints Overview
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| `GET` | `/health` | Full health report covering all registered checks. |
+| `GET` | `/health/ready` | Readiness probe — indicates whether the service is ready to accept traffic. |
+| `GET` | `/health/startup` | Startup probe — filtered to checks tagged `startup`. Use during container initialization. |
+| `GET` | `/health/live` | Liveness probe — filtered to checks tagged `live`. Use to detect deadlocked or crashed instances. |
+
+<Info>
+  All four endpoints are publicly accessible and do not require an `Authorization` header. Do not expose them on a public internet interface without network-level controls if internal dependency names or topology should remain private.
+</Info>
+
+---
+
+## GET /health
+
+Returns the complete health report for all registered service checks.
+
+```bash
+curl http://localhost:5094/health
+```
+
+---
+
+## GET /health/ready
+
+Readiness probe. Returns healthy only when all dependencies required for serving requests are available. Use this as the Kubernetes `readinessProbe` target.
+
+```bash
+curl http://localhost:5094/health/ready
+```
+
+---
+
+## GET /health/startup
+
+Startup probe, filtered to checks tagged `startup`. This probe indicates whether the application has completed its initialization sequence. Use this as the Kubernetes `startupProbe` target to avoid premature liveness failures during slow starts.
+
+```bash
+curl http://localhost:5094/health/startup
+```
+
+---
+
+## GET /health/live
+
+Liveness probe, filtered to checks tagged `live`. This probe indicates whether the running process is still functional. A failing liveness probe should trigger a container restart. Use this as the Kubernetes `livenessProbe` target.
+
+```bash
+curl http://localhost:5094/health/live
+```
+
+---
+
+## Response Schema
+
+All four endpoints return the same `HealthStatusResponse` structure.
+
+**Response — 200 OK**
+
+<ResponseField name="status" type="string">
+  Aggregate health status of the application. Reflects the worst status across all included checks. Possible values:
+
+  | Value | Meaning |
+  |-------|---------|
+  | `Healthy` | All checks passed. |
+  | `Degraded` | One or more checks are degraded but the service is still operational. |
+  | `Unhealthy` | One or more critical checks failed. The service may not be able to serve requests correctly. |
+</ResponseField>
+
+<ResponseField name="details" type="array">
+  Per-component health check results.
+
+  <Expandable title="Detail entry fields">
+    <ResponseField name="key" type="string">
+      The name of the health check component. See the component reference below.
+    </ResponseField>
+    <ResponseField name="status" type="string">
+      The status of this individual component: `Healthy`, `Degraded`, or `Unhealthy`.
+    </ResponseField>
+    <ResponseField name="description" type="string | null">
+      An optional human-readable message providing detail about a degraded or unhealthy state. `null` when the check is healthy and no additional context is needed.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+**Example response:**
+
+```json
+{
+  "status": "Healthy",
+  "details": [
+    { "key": "npgsql", "status": "Healthy", "description": null },
+    { "key": "rabbitmq", "status": "Healthy", "description": null },
+    { "key": "realtime-channel", "status": "Degraded", "description": "Last SignalR publish failed" },
+    { "key": "Self", "status": "Healthy", "description": null }
+  ]
+}
+```
+
+---
+
+## Health Check Components
+
+Each entry in the `details` array corresponds to a registered health check. The table below describes what each check covers.
+
+| Key | Dependency | What it checks |
+|-----|------------|----------------|
+| `npgsql` | PostgreSQL | Connectivity to the primary database via the Npgsql driver. A failure here means the application cannot read or write persistent data. |
+| `rabbitmq` | RabbitMQ | Connectivity to the message broker used for domain event publishing. A failure here means state-change events are not being dispatched. |
+| `realtime-channel` | SignalR hub | Whether the last real-time notification publish to the SignalR channel succeeded. A `Degraded` status means live waiting room updates may not be reaching connected clients. |
+| `Self` | Application process | Internal self-check confirming the application host is running and responsive. |
+
+<Note>
+  A `Degraded` status on `realtime-channel` does not prevent core queue and payment operations from functioning — it only affects real-time UI updates. Monitor this check to detect SignalR connectivity issues without treating them as full service outages.
+</Note>
+
+---
+
+## Status Values
+
+| Status | Description |
+|--------|-------------|
+| `Healthy` | The component is operating normally. |
+| `Degraded` | The component is reachable but experiencing issues that may affect quality or reliability. The service continues to operate. |
+| `Unhealthy` | The component is not available or is failing in a way that impairs service operation. |
+
+The top-level `status` field is computed as the **worst** status across all checks included in the response (after tag filtering for `/health/startup` and `/health/live`).
