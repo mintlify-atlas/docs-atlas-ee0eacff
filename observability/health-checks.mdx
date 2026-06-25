@@ -1,7 +1,7 @@
 ---
 title: "RLApp V2 Health Check Endpoints and Probe Configuration"
 sidebarTitle: "Health Checks"
-description: "Reference for all RLApp V2 health check endpoints, JSON response format, registered check coverage, and Docker Compose probe settings."
+description: "Reference for all RLApp V2 health check endpoints, JSON response format, registered check coverage, and Docker Compose and Kubernetes probe settings."
 ---
 
 RLApp V2 exposes a set of dedicated HTTP health check endpoints that orchestrators, load balancers, and monitoring tools can probe to assess the readiness, liveness, and startup state of the API. All health endpoints are **public** — no authentication token is required to call them — so that infrastructure tooling can always reach them regardless of application state.
@@ -31,6 +31,7 @@ Every health endpoint returns `application/json`. The top-level `status` field r
   "details": [
     { "key": "npgsql", "status": "Healthy", "description": null },
     { "key": "rabbitmq", "status": "Healthy", "description": null },
+    { "key": "projection-lag", "status": "Healthy", "description": null },
     { "key": "realtime-channel", "status": "Healthy", "description": null },
     { "key": "Self", "status": "Healthy", "description": null }
   ]
@@ -57,7 +58,7 @@ The `description` field is `null` when healthy and contains a human-readable mes
   Verifies connectivity to the RabbitMQ message broker. This check is **optional** and is only registered when the environment variable `HEALTHCHECKS_RABBITMQ_ENABLED` is set to `true`. When disabled, RabbitMQ failures will not surface in health responses — use this setting only in environments where the broker is not required (e.g. lightweight local development).
 </Accordion>
 
-<Accordion title="Projection lag check">
+<Accordion title="projection-lag — Read-model projection lag">
   Monitors the lag between domain events being published and read-model projections being updated. Elevated lag indicates that the projection worker is falling behind, which may cause stale data to be served to clients.
 </Accordion>
 

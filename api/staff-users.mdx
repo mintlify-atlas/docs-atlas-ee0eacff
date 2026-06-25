@@ -1,5 +1,5 @@
 ---
-title: "RLApp V2 Staff Users API: Role Assignment Guide"
+title: "Staff Users API: Assign and Change Roles in RLApp V2"
 sidebarTitle: "Staff Users"
 description: "Manage staff account roles in RLApp V2. Covers the change-role endpoint, required supervisor authorization, accepted role values, and response shape."
 ---
@@ -99,3 +99,5 @@ A successful role change returns a generic `CommandResult` confirming the operat
 | `400 Bad Request` | `ValidationProblemDetails` | One or more required fields are missing or fail validation (e.g., unrecognized `newRole` value). |
 | `401 Unauthorized` | — | No `Authorization` header was supplied or the token is expired/invalid. |
 | `403 Forbidden` | — | The authenticated staff member does not hold the `Supervisor` role. |
+| `404 Not Found` | — | The specified `staffUserId` does not correspond to any existing staff account. |
+| `422 Unprocessable Entity` | — | The request is structurally valid but violates a domain rule (e.g., the target staff member is already assigned the requested role). |

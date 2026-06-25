@@ -58,9 +58,10 @@ Every patient visit follows a defined flow through the system. Staff at each sta
 RLApp V2 is built on a deliberately modern and proven stack:
 
 - **Backend**: ASP.NET Core (.NET) with a hexagonal (Ports & Adapters) architecture, keeping the domain free of infrastructure concerns.
-- **Frontend**: Next.js 16 with the App Router, React 19, and TypeScript — server components handle data fetching while client components subscribe to real-time streams.
-- **Database**: PostgreSQL 17, used both as the event store and as the home for read-model projections and audit logs.
-- **Messaging**: RabbitMQ 3.13 with MassTransit, providing durable topic-based routing, saga orchestration via MassTransit Automatonymous, and consumer group scaling.
+- **Frontend**: Next.js with the App Router and TypeScript — server components handle data fetching while client components subscribe to real-time streams via a BFF proxy pattern.
+- **Database**: PostgreSQL, used both as the event store and as the home for read-model projections and audit logs.
+- **Cache**: Redis, used for distributed caching and session state to reduce database load on frequently accessed read models.
+- **Messaging**: RabbitMQ with MassTransit, providing durable topic-based routing, saga orchestration via MassTransit state machines, and consumer group scaling.
 - **Containerization**: Docker Compose with named profiles (`backend`, `frontend`) allows selective service startup during development and mirrors the production topology locally.
 
 <Note>

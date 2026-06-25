@@ -120,8 +120,8 @@ RLApp V2 employs several complementary patterns that work together across the ar
   Before a use-case handler commits its database transaction, it writes the domain event envelope to the `outbox_messages` table **in the same transaction**. The `OutboxProcessor` background service (in `RLApp.Infrastructure`) then polls this table on a 500 ms interval and publishes batches of up to 50 messages to RabbitMQ via MassTransit. Once a message is confirmed as published it is marked as processed. This guarantees that a domain state change and its corresponding message publication are always atomic — even if the process crashes between the commit and the broker publish.
 </Accordion>
 
-<Accordion title="Saga (MassTransit Automatonymous)">
-  Long-running business workflows — such as coordinating the hand-off between queue management and consultation room assignment — are modelled as MassTransit sagas using the Automatonymous state machine DSL. Saga state is persisted in PostgreSQL so it survives service restarts.
+<Accordion title="Saga (MassTransit State Machines)">
+  Long-running business workflows — such as coordinating the hand-off between queue management and consultation room assignment — are modelled as MassTransit state machines. Saga state is persisted in PostgreSQL so it survives service restarts.
 </Accordion>
 
 <Accordion title="Factory (PatientTrajectoryIdFactory)">
@@ -134,7 +134,7 @@ RLApp V2 employs several complementary patterns that work together across the ar
 
 ## Messaging Layer
 
-All async communication flows through RabbitMQ 3.13 with MassTransit as the abstraction layer. MassTransit manages exchange and queue topology, serialization, retry policies, and consumer registration.
+All async communication flows through RabbitMQ with MassTransit as the abstraction layer. MassTransit manages exchange and queue topology, serialization, retry policies, and consumer registration.
 
 ```text
 OutboxProcessor (500 ms poll, batch 50)
@@ -177,7 +177,7 @@ SignalR Hub (/hubs/notifications)
 
 ## Database Schema Overview
 
-All tables live in a single PostgreSQL 17 database (`rlappdb`). EF Core migrations manage the schema; `APPLY_MIGRATIONS_ON_STARTUP=true` in `.env` applies pending migrations automatically on each backend start.
+All tables live in a single PostgreSQL database (`rlappdb`). EF Core migrations manage the schema; `APPLY_MIGRATIONS_ON_STARTUP=true` in `.env` applies pending migrations automatically on each backend start.
 
 | Table | Purpose |
 |---|---|
@@ -189,6 +189,8 @@ All tables live in a single PostgreSQL 17 database (`rlappdb`). EF Core migratio
 | `consultation_state` | Current state of each consulting room |
 | `staff_users` | Staff accounts with roles and credentials |
 | `audit_logs` | Immutable log of security and operational actions |
+
+Redis is used alongside PostgreSQL for distributed caching and session state. Frequently read projections — such as the waiting room monitor — are cached in Redis to reduce read load on PostgreSQL under high concurrency.
 
 <Tip>
   The `event_store` and `outbox_messages` tables are the source of truth. All `*_views` tables can be truncated and repopulated from the event store without data loss.

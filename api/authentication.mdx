@@ -118,7 +118,7 @@ curl -X POST https://localhost:7059/api/staff/auth/login \
 
 After a successful login, attach the `accessToken` to every subsequent request using the standard `Authorization` header:
 
-```bash
+```http
 Authorization: Bearer <accessToken>
 ```
 
@@ -164,7 +164,7 @@ Tokens are signed with a symmetric key configured in the server environment. The
 
 ## Roles Overview
 
-The `role` claim embedded in the JWT determines which operations a staff member can perform. RLApp V2 defines three primary roles:
+The `role` claim embedded in the JWT determines which operations a staff member can perform. RLApp V2 defines five roles:
 
 | Role | Description |
 |---|---|
@@ -178,7 +178,95 @@ For a full breakdown of role-based access policies and permission scopes, see th
 
 ---
 
+## Changing a Staff Member's Role
+
+A `Supervisor` can change the role assigned to any staff member by posting to `/api/staff/users/change-role`. The requesting token must belong to a `Supervisor`; all other roles receive a `403 Forbidden` response.
+
+**Endpoint:** `POST /api/staff/users/change-role`  
+**Tag:** StaffUsers  
+**Auth:** Bearer token required — `Supervisor` role only
+
+### Request Body
+
+<ParamField body="staffId" type="string" required>
+  The unique identifier of the staff member whose role will be changed. Must correspond to an existing staff account.
+</ParamField>
+
+<ParamField body="newRole" type="string" required>
+  The role to assign. Must be one of: `Receptionist`, `Cashier`, `Doctor`, `Supervisor`, `Support`.
+</ParamField>
+
+### Example Request
+
+```bash
+curl -X POST https://localhost:7059/api/staff/users/change-role \
+  -H "Authorization: Bearer eyJhbGciOi..." \
+  -H "Content-Type: application/json" \
+  -d '{
+    "staffId": "staff-0042",
+    "newRole": "Cashier"
+  }'
+```
+
+### Request Payload
+
+```json
+{
+  "staffId": "staff-0042",
+  "newRole": "Cashier"
+}
+```
+
+### Response — 200 OK
+
+A successful response confirms the role was updated and returns the affected staff member's updated profile.
+
+```json
+{
+  "staffId": "staff-0042",
+  "username": "jdoe",
+  "email": "jdoe@clinic.local",
+  "role": "Cashier",
+  "correlationId": "CORR-role-001"
+}
+```
+
+### Response Fields
+
+<ResponseField name="staffId" type="string">
+  The unique identifier of the updated staff member.
+</ResponseField>
+
+<ResponseField name="username" type="string">
+  The staff member's username.
+</ResponseField>
+
+<ResponseField name="email" type="string">
+  The staff member's registered email address.
+</ResponseField>
+
+<ResponseField name="role" type="string">
+  The newly assigned role, reflecting the value submitted in `newRole`.
+</ResponseField>
+
+<ResponseField name="correlationId" type="string">
+  The correlation ID echoed back from the request, or a server-generated value if none was supplied.
+</ResponseField>
+
+### Error Responses
+
+| HTTP Status | Schema | When it occurs |
+|---|---|---|
+| `400 Bad Request` | `ValidationProblemDetails` | Request body is missing required fields, or `newRole` is not a recognised role value. |
+| `401 Unauthorized` | `InlineCommandError` | No token was supplied, or the supplied token is expired or invalid. |
+| `403 Forbidden` | `InlineCommandError` | The authenticated staff member's role is not `Supervisor`. |
+| `404 Not Found` | `InlineCommandError` | No staff member exists with the provided `staffId`. |
+
+---
+
 ## Error Responses
+
+The following error responses apply to the login endpoint:
 
 | HTTP Status | Schema | When it occurs |
 |---|---|---|

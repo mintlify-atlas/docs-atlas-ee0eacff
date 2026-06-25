@@ -104,6 +104,51 @@ RLApp V2 defines thirteen domain events that govern queue and consultation state
   Queue events (EV-001 to EV-007) also trigger corresponding `PatientTrajectory` events that update the patient's trajectory aggregate. See [Patient Trajectory](/concepts/patient-trajectory) for the full event-sourcing details.
 </Note>
 
+## Calling Patterns: `claim-next` vs `call-patient`
+
+Two distinct API patterns exist for bringing a patient into an active interaction. Understanding the difference is important for building correct staff workflows.
+
+### `claim-next` — Automatic Next-in-Line Assignment
+
+The `claim-next` pattern lets a staff member claim the next eligible patient in the queue without specifying who that patient is. The server selects the patient at the front of the ready queue and atomically assigns them to the caller's session. This prevents two staff members from simultaneously claiming the same patient.
+
+```http
+POST /api/waiting-room/claim-next
+Authorization: Bearer <token>
+```
+
+```http
+POST /api/cashier/call-next
+Authorization: Bearer <token>
+```
+
+Use `claim-next` (waiting room / consulting room) and `call-next` (cashier) when staff should work through the queue in strict arrival order without manually choosing a patient.
+
+### `call-patient` — Explicit Patient Selection
+
+The `call-patient` pattern lets a staff member call a specific patient by their turn identifier. The patient is moved to a "called" state and notified on the waiting room display, but they are not yet locked to the staff member's session — the staff member must subsequently claim them when the interaction begins.
+
+```http
+POST /api/waiting-room/call-patient
+Authorization: Bearer <token>
+Content-Type: application/json
+
+{
+  "turnId": "TRJ-Q-2026-03-19-MAIN-PAT-0045-20260401091000000"
+}
+```
+
+Use `call-patient` when a doctor wants to summon a specific patient (for example, a returning patient or one with a scheduled appointment) rather than taking the next person in line.
+
+### Key Differences
+
+| | `claim-next` / `call-next` | `call-patient` |
+|---|---|---|
+| Patient selection | Automatic — server picks next in queue | Manual — caller specifies turn ID |
+| Locks patient to session | Immediately on claim | Not until a subsequent claim action |
+| Typical actor | Cashier (call-next), Doctor (claim-next) | Doctor selecting a specific patient |
+| Domain event emitted | `PatientClaimedForAttention` / `PatientClaimedForConsultation` | `PatientCalled` / `PatientCalledToRoom` |
+
 ## Relationship Between Queues and Trajectories
 
 A queue manages **operational position** — who is next in line, who has been called, and who is absent. A trajectory manages **clinical history** — a complete, immutable record of every stage a patient passed through. The two aggregates are complementary:

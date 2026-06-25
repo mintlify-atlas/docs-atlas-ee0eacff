@@ -1,7 +1,7 @@
 ---
 title: "Patient Trajectory: Event-Sourced Clinical Journeys"
 sidebarTitle: Patient Trajectory
-description: Learn how PatientTrajectory uses Event Sourcing and a three-stage state machine to build an immutable audit trail of every patient visit in RLApp V2.
+description: Learn how PatientTrajectory uses Event Sourcing and a five-state lifecycle to build an immutable, auditable record of every patient visit in RLApp V2.
 ---
 
 A **Patient Trajectory** (`PatientTrajectory`) is the core aggregate root in RLApp V2. It represents the complete, ordered journey of a patient through the clinic — from the moment they check in at reception through to the end of their consultation or cancellation. Every state change is captured as an immutable domain event, making the trajectory a full, auditable record of care.

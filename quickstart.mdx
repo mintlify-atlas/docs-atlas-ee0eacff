@@ -4,7 +4,7 @@ sidebarTitle: "Quickstart"
 description: "Deploy RLApp V2 using Docker Compose with PostgreSQL, RabbitMQ, and a Next.js frontend. Get your first login token in under 10 minutes."
 ---
 
-RLApp V2 ships as a fully containerized application. Docker Compose orchestrates all four services — PostgreSQL, RabbitMQ, the ASP.NET Core backend, and the Next.js frontend — with built-in health checks and automatic database migrations on startup.
+RLApp V2 ships as a fully containerized application. Docker Compose orchestrates all services — PostgreSQL, RabbitMQ, Redis, the ASP.NET Core backend, and the Next.js frontend — with built-in health checks and automatic database migrations on startup.
 
 ## Prerequisites
 
@@ -71,7 +71,7 @@ RLApp V2 ships as a fully containerized application. Docker Compose orchestrates
   </Step>
 
   <Step title="Start all services with Docker Compose">
-    Launch the full stack (PostgreSQL + RabbitMQ + backend + frontend):
+    Launch the full stack (PostgreSQL + RabbitMQ + Redis + backend + frontend):
 
     ```bash
     docker compose --profile backend --profile frontend up --build
@@ -79,7 +79,7 @@ RLApp V2 ships as a fully containerized application. Docker Compose orchestrates
 
     Docker Compose will:
     1. Build the backend and frontend images
-    2. Start PostgreSQL and RabbitMQ (with health checks)
+    2. Start PostgreSQL, RabbitMQ, and Redis (with health checks)
     3. Apply pending EF Core migrations automatically
     4. Seed initial development users
     5. Start the frontend once the backend is healthy
@@ -89,6 +89,7 @@ RLApp V2 ships as a fully containerized application. Docker Compose orchestrates
     | PostgreSQL | 5432 | 5432 |
     | RabbitMQ (AMQP) | 5672 | 5672 |
     | RabbitMQ Management UI | 15672 | 15672 |
+    | Redis | 6379 | 6379 |
     | Backend API | 8080 | 5094 |
     | Frontend | 3000 | 3000 |
 
@@ -107,7 +108,7 @@ RLApp V2 ships as a fully containerized application. Docker Compose orchestrates
     curl http://localhost:5094/health
     ```
 
-    A successful response confirms the backend, PostgreSQL, and RabbitMQ are all reachable and healthy.
+    A successful response confirms the backend, PostgreSQL, RabbitMQ, and Redis are all reachable and healthy.
 
     | URL | Description |
     |---|---|
@@ -159,7 +160,7 @@ RLApp V2 ships as a fully containerized application. Docker Compose orchestrates
 
 ## Running Without Docker
 
-To run the backend directly with the .NET CLI (requires .NET SDK and running PostgreSQL/RabbitMQ):
+To run the backend directly with the .NET CLI (requires .NET SDK and running PostgreSQL, RabbitMQ, and Redis):
 
 ```bash
 cd apps/backend
